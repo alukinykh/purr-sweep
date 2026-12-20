@@ -170,6 +170,36 @@ export const FLOOR_TOYS = [
   { kind: 'ball', x: 162, y: 382, color: '#6cb8d4', stripe: '#fff8f0' },
 ];
 
+export const LASER_EVENT = {
+  spawnInterval: 15,
+  activeDuration: 7,
+  radius: 10,
+  points: 3,
+  speed: 250,
+  retargetInterval: 0.75,
+};
+
+export const BOX_EVENT = {
+  spawnInterval: 20,
+  lifetime: 10,
+  radius: 20,
+  buffDuration: 4,
+  speedMultiplier: 1.32,
+};
+
+export const TOY_BALL = {
+  radius: 13,
+  friction: 2.1,
+  maxSpeed: 540,
+  kickMultiplier: 1.45,
+  dashKickBonus: 220,
+  wallBounce: 0.82,
+  obstacleBounce: 0.78,
+  hitCatSpeedThreshold: 190,
+  catBumpImpulse: 155,
+  hitCooldown: 0.35,
+};
+
 export const KNOCKABLE_OBJECTS = [
   {
     id: 'plant-pot-1',
@@ -230,3 +260,171 @@ export const KNOCKABLE_OBJECTS = [
     burstCount: 3,
   },
 ];
+
+export const BEDROOM_CABLES = [
+  { id: 'cable-1', x1: 375, y1: 350, x2: 455, y2: 375, x: 415, y: 362, radius: 22, cooldownDuration: 4.5 },
+  { id: 'cable-2', x1: 605, y1: 235, x2: 675, y2: 270, x: 640, y: 252, radius: 22, cooldownDuration: 4.5 },
+  { id: 'cable-3', x1: 525, y1: 455, x2: 615, y2: 475, x: 570, y: 465, radius: 22, cooldownDuration: 4.5 },
+];
+
+export const ROOM_CONFIGS = {
+  living: {
+    id: 'living',
+    label: 'Living Room',
+    floorTheme: 'oak',
+    frictionScale: 1.0,
+    turnDampingScale: 1.0,
+    obstacles: STATIC_OBSTACLES,
+    knockables: KNOCKABLE_OBJECTS,
+    cables: [],
+    tunnel: CAT_TUNNEL,
+    rug: RUG_AREA,
+    toys: FLOOR_TOYS,
+    messKinds: ['fur', 'kibble', 'pawprint'],
+  },
+  kitchen: {
+    id: 'kitchen',
+    label: 'Kitchen',
+    floorTheme: 'tiles',
+    frictionScale: 0.42,
+    turnDampingScale: 0.48,
+    obstacles: [
+      {
+        id: 'kitchen-counter',
+        label: 'Kitchen Counter',
+        x: 56,
+        y: 66,
+        width: 230,
+        height: 68,
+        style: { base: '#d9d3c7', top: '#ece7dd', border: '#9c9487' },
+      },
+      {
+        id: 'kitchen-island',
+        label: 'Kitchen Island',
+        x: 380,
+        y: 235,
+        width: 200,
+        height: 110,
+        style: { base: '#5f747e', top: '#efe9df', border: '#41525a' },
+      },
+      {
+        id: 'kitchen-fridge',
+        label: 'Fridge',
+        x: 780,
+        y: 66,
+        width: 120,
+        height: 96,
+        style: { base: '#cbd4dc', top: '#e4ebf0', border: '#8795a1' },
+      },
+    ],
+    knockables: [
+      {
+        id: 'kitchen-water-1',
+        kind: 'water',
+        label: 'Water Bowl',
+        x: 312,
+        y: 116,
+        radius: 19,
+        tipSpeedThreshold: 155,
+        cooldownDuration: 7.5,
+        burstCount: 3,
+      },
+      {
+        id: 'kitchen-water-2',
+        kind: 'water',
+        label: 'Water Bowl',
+        x: 842,
+        y: 472,
+        radius: 19,
+        tipSpeedThreshold: 155,
+        cooldownDuration: 7.5,
+        burstCount: 3,
+      },
+      {
+        id: 'kitchen-milk-carton',
+        kind: 'milk',
+        label: 'Milk Bowl',
+        x: 118,
+        y: 478,
+        radius: 20,
+        tipSpeedThreshold: 155,
+        cooldownDuration: 8.0,
+        burstCount: 3,
+      },
+    ],
+    cables: [],
+    tunnel: null,
+    rug: null,
+    toys: [],
+    messKinds: ['milk', 'kibble', 'pawprint'],
+  },
+  bedroom: {
+    id: 'bedroom',
+    label: 'Bedroom',
+    floorTheme: 'bedroom',
+    frictionScale: 1.05,
+    turnDampingScale: 1.05,
+    obstacles: [
+      {
+        id: 'bedroom-bed',
+        label: 'Cozy Bed',
+        x: 80,
+        y: 80,
+        width: 220,
+        height: 150,
+        style: { base: '#9b7b62', blanket: '#748da6', pillow: '#f6f1e7', border: '#6c533f' },
+      },
+      {
+        id: 'bedroom-nightstand',
+        label: 'Nightstand',
+        x: 324,
+        y: 80,
+        width: 68,
+        height: 64,
+        style: { base: '#b98352', top: '#cf9866', border: '#8c5d34' },
+      },
+      {
+        id: 'bedroom-dresser',
+        label: 'Dresser',
+        x: 754,
+        y: 82,
+        width: 146,
+        height: 82,
+        style: { base: '#a67b56', top: '#c3946c', border: '#785538' },
+      },
+    ],
+    knockables: [
+      {
+        id: 'bedroom-plant',
+        kind: 'plant',
+        variant: 'monstera',
+        label: 'Plant Pot',
+        x: 116,
+        y: 482,
+        radius: 21,
+        tipSpeedThreshold: 170,
+        cooldownDuration: 8.0,
+        burstCount: 3,
+      },
+      {
+        id: 'bedroom-water',
+        kind: 'water',
+        label: 'Water Bowl',
+        x: 846,
+        y: 472,
+        radius: 18,
+        tipSpeedThreshold: 160,
+        cooldownDuration: 8.0,
+        burstCount: 3,
+      },
+    ],
+    cables: BEDROOM_CABLES,
+    tunnel: null,
+    rug: { x: 380, y: 220, width: 310, height: 190 },
+    toys: [
+      { kind: 'mouse', x: 256, y: 342, angle: 0.35 },
+      { kind: 'ball', x: 705, y: 378, color: '#a58ad9', stripe: '#fff8f0' },
+    ],
+    messKinds: ['sock', 'fur', 'pawprint'],
+  },
+};

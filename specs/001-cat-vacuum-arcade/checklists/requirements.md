@@ -2,7 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-20
-**Feature**: [spec.md](file:///Users/anna/Projects/game/specs/001-cat-vacuum-arcade/spec.md)
+**Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 

@@ -55,7 +55,7 @@
 
           <div class="cats-showcase">
             <button id="select-p1" class="cat-preview p1-preview selected" type="button" aria-pressed="true">
-              <canvas id="avatar-p1" width="110" height="110"></canvas>
+              <canvas id="avatar-p1" width="128" height="128"></canvas>
               <div class="cat-preview-info">
                 <h3>Пухля</h3>
                 <p>5 kg • Ginger-Cream Munchkin</p>
@@ -67,7 +67,7 @@
             <div class="vs-badge">VS</div>
 
             <button id="select-p2" class="cat-preview p2-preview" type="button" aria-pressed="false">
-              <canvas id="avatar-p2" width="110" height="110"></canvas>
+              <canvas id="avatar-p2" width="128" height="128"></canvas>
               <div class="cat-preview-info">
                 <h3>Тесла</h3>
                 <p>3 kg • Calico Munchkin</p>
@@ -75,6 +75,15 @@
                 <span class="select-pill">PLAY AS ТЕСЛА</span>
               </div>
             </button>
+          </div>
+
+          <div class="difficulty-row room-row" role="group" aria-label="Room arena">
+            <span class="difficulty-label">Room:</span>
+            <div class="difficulty-pills">
+              <button class="room-btn active" data-room="living" type="button">🛋️ Living Room</button>
+              <button class="room-btn" data-room="kitchen" type="button">🍳 Kitchen</button>
+              <button class="room-btn" data-room="bedroom" type="button">🛏️ Bedroom</button>
+            </div>
           </div>
 
           <div class="difficulty-row" role="group" aria-label="Bot difficulty">
@@ -145,12 +154,12 @@
 
           <div class="final-scores">
             <div class="final-score-box p1-box">
-              <canvas id="end-avatar-p1" width="76" height="76"></canvas>
+              <canvas id="end-avatar-p1" width="104" height="104"></canvas>
               <span class="final-name">Пухля</span>
               <span id="end-p1-score" class="final-points">0</span>
             </div>
             <div class="final-score-box p2-box">
-              <canvas id="end-avatar-p2" width="76" height="76"></canvas>
+              <canvas id="end-avatar-p2" width="104" height="104"></canvas>
               <span id="end-p2-name" class="final-name">Тесла</span>
               <span id="end-p2-score" class="final-points">0</span>
             </div>

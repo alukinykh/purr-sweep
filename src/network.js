@@ -69,12 +69,12 @@ export class OnlineClient {
       case 'room_created':
         this.role = 'host';
         this.roomCode = msg.code;
-        this.handlers.onRoomCreated?.(msg.code, msg.hostCat, msg.lanHost, msg.port);
+        this.handlers.onRoomCreated?.(msg.code, msg.hostCat, msg.lanHost, msg.port, msg.arenaId);
         break;
       case 'room_ready':
         this.role = msg.role;
         this.roomCode = msg.code;
-        this.handlers.onRoomReady?.(msg.role, msg.code, msg.hostCat);
+        this.handlers.onRoomReady?.(msg.role, msg.code, msg.hostCat, msg.arenaId);
         break;
       case 'join_error':
         this.handlers.onJoinError?.(msg.message);
@@ -113,9 +113,9 @@ export class OnlineClient {
     }
   }
 
-  async createRoom(hostCat = 'p1') {
+  async createRoom(hostCat = 'p1', arenaId = 'living') {
     await this.connect();
-    this.send({ type: 'create_room', hostCat });
+    this.send({ type: 'create_room', hostCat, arenaId });
   }
 
   async joinRoom(code) {

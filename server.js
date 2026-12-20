@@ -27,7 +27,12 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
 };
 
 const rooms = new Map();
@@ -106,14 +111,16 @@ function handleMessage(client, rawText) {
     leaveCurrentRoom(client, true);
     const code = generateRoomCode();
     const hostCat = msg.hostCat === 'p2' ? 'p2' : 'p1';
-    rooms.set(code, { host: client, guest: null, hostCat });
+    const arenaId = ['living', 'kitchen', 'bedroom'].includes(msg.arenaId) ? msg.arenaId : 'living';
+    rooms.set(code, { host: client, guest: null, hostCat, arenaId });
     client.roomCode = code;
     client.role = 'host';
-    console.log(`[room] created ${code} (hostCat=${hostCat})`);
+    console.log(`[room] created ${code} (hostCat=${hostCat}, arena=${arenaId})`);
     sendJSON(client, {
       type: 'room_created',
       code,
       hostCat,
+      arenaId,
       lanHost: getLanIp(),
       port: PORT,
     });
@@ -148,8 +155,20 @@ function handleMessage(client, rawText) {
     client.role = 'guest';
     console.log(`[room] joined ${code}`);
 
-    sendJSON(room.host, { type: 'room_ready', role: 'host', code, hostCat: room.hostCat });
-    sendJSON(room.guest, { type: 'room_ready', role: 'guest', code, hostCat: room.hostCat });
+    sendJSON(room.host, {
+      type: 'room_ready',
+      role: 'host',
+      code,
+      hostCat: room.hostCat,
+      arenaId: room.arenaId || 'living',
+    });
+    sendJSON(room.guest, {
+      type: 'room_ready',
+      role: 'guest',
+      code,
+      hostCat: room.hostCat,
+      arenaId: room.arenaId || 'living',
+    });
     return;
   }
 
@@ -273,6 +292,7 @@ const server = http.createServer((req, res) => {
         full: Boolean(room.guest),
         hostCat: room.hostCat,
         guestCat,
+        arenaId: room.arenaId || 'living',
       })
     );
     return;

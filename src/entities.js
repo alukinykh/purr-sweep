@@ -1,11 +1,11 @@
 import {
   ARENA,
+  BOX_EVENT,
   CAT_PROFILES,
-  FLOOR_TOYS,
-  KNOCKABLE_OBJECTS,
   PHYSICS,
+  ROOM_CONFIGS,
   ROUND,
-  STATIC_OBSTACLES,
+  TOY_BALL,
 } from './config.js';
 
 let nextMessId = 1;
@@ -34,6 +34,8 @@ export function createCatVacuum(profile, controlType, x, y, angle) {
     tunnelBoostTimer: 0,
     dashTimer: 0,
     dashCooldown: 0,
+    boxBuffTimer: 0,
+    tangleTimer: 0,
     spinVelocity: 0,
     driftParticleTimer: 0,
     comboCount: 0,
@@ -43,8 +45,8 @@ export function createCatVacuum(profile, controlType, x, y, angle) {
   };
 }
 
-function createInitialToys() {
-  return FLOOR_TOYS.map((t) => ({
+function createInitialToys(roomConfig) {
+  return (roomConfig.toys || []).map((t) => ({
     ...t,
     vx: 0,
     vy: 0,
@@ -53,10 +55,57 @@ function createInitialToys() {
   }));
 }
 
-export function createGameState() {
+function getRoomConfig(roomId) {
+  return ROOM_CONFIGS[roomId] || ROOM_CONFIGS.living;
+}
+
+function createInitialLaser() {
   return {
+    active: false,
+    x: ARENA.width * 0.5,
+    y: ARENA.height * 0.5,
+    vx: 0,
+    vy: 0,
+    targetX: ARENA.width * 0.5,
+    targetY: ARENA.height * 0.5,
+    retargetTimer: 0,
+    activeTimer: 0,
+    spawnTimer: 0,
+  };
+}
+
+function createInitialBox() {
+  return {
+    active: false,
+    x: ARENA.width * 0.5,
+    y: ARENA.height * 0.5,
+    radius: BOX_EVENT.radius,
+    lifeTimer: 0,
+    spawnTimer: 0,
+  };
+}
+
+function createInitialBall(state) {
+  const pos = state ? findWalkablePosition(state, TOY_BALL.radius + 8, ARENA.width * 0.5, ARENA.height * 0.72, 110, true) : null;
+  return {
+    x: pos ? pos.x : ARENA.width * 0.5,
+    y: pos ? pos.y : ARENA.height * 0.74,
+    vx: 0,
+    vy: 0,
+    radius: TOY_BALL.radius,
+    spinAngle: 0,
+    lastKickerId: null,
+    hitCooldown: 0,
+  };
+}
+
+export function createGameState(roomId = 'living') {
+  const room = getRoomConfig(roomId);
+  const state = {
     screen: 'start',
     mode: '1p',
+    roomId: room.id,
+    room,
     selectedCatId: 'p1',
     botDifficulty: 'normal',
     timeRemaining: ROUND.durationSeconds,
@@ -74,22 +123,42 @@ export function createGameState() {
     ],
     messes: [],
     puddles: [],
-    toys: createInitialToys(),
-    obstacles: STATIC_OBSTACLES.map((obs) => ({ ...obs })),
-    knockables: KNOCKABLE_OBJECTS.map((obj) => ({
+    toys: createInitialToys(room),
+    laser: createInitialLaser(),
+    box: createInitialBox(),
+    ball: null,
+    tunnel: room.tunnel ? { ...room.tunnel } : null,
+    rug: room.rug ? { ...room.rug } : null,
+    obstacles: room.obstacles.map((obs) => ({ ...obs })),
+    knockables: room.knockables.map((obj) => ({
       ...obj,
       tipped: false,
       cooldown: 0,
       tipAngle: 0,
     })),
+    cables: (room.cables || []).map((c) => ({
+      ...c,
+      cooldown: 0,
+    })),
     particles: [],
     pendingEvents: [],
   };
+  state.ball = createInitialBall(state);
+  return state;
 }
 
-export function resetMatchState(state, mode, selectedCatId = 'p1', botDifficulty = 'normal') {
+export function resetMatchState(
+  state,
+  mode,
+  selectedCatId = 'p1',
+  botDifficulty = 'normal',
+  roomId = state.roomId || 'living'
+) {
+  const room = getRoomConfig(roomId);
   state.screen = 'playing';
   state.mode = mode;
+  state.roomId = room.id;
+  state.room = room;
   state.selectedCatId = selectedCatId;
   state.botDifficulty = botDifficulty;
   state.timeRemaining = ROUND.durationSeconds;
@@ -102,7 +171,10 @@ export function resetMatchState(state, mode, selectedCatId = 'p1', botDifficulty
   state.goldenFishDropped = [];
   state.messes = [];
   state.puddles = [];
-  state.toys = createInitialToys();
+  state.tunnel = room.tunnel ? { ...room.tunnel } : null;
+  state.rug = room.rug ? { ...room.rug } : null;
+  state.obstacles = room.obstacles.map((obs) => ({ ...obs }));
+  state.toys = createInitialToys(room);
   state.particles = [];
   state.pendingEvents = [];
 
@@ -123,25 +195,45 @@ export function resetMatchState(state, mode, selectedCatId = 'p1', botDifficulty
     createCatVacuum(CAT_PROFILES.p2, p2Control, 795, 315, Math.PI),
   ];
 
-  state.knockables = KNOCKABLE_OBJECTS.map((obj) => ({
+  state.knockables = room.knockables.map((obj) => ({
     ...obj,
     tipped: false,
     cooldown: 0,
     tipAngle: 0,
   }));
+  state.cables = (room.cables || []).map((c) => ({
+    ...c,
+    cooldown: 0,
+  }));
+
+  state.laser = createInitialLaser();
+  state.box = createInitialBox();
+  state.ball = createInitialBall(state);
 
   for (let i = 0; i < ROUND.initialMessCount; i += 1) {
     spawnMess(state);
   }
 }
 
-export function isWalkablePoint(x, y, margin, state) {
+export function isWalkablePoint(x, y, margin, state, avoidTunnel = false) {
   const minX = ARENA.wallPadding + margin;
   const maxX = ARENA.width - ARENA.wallPadding - margin;
   const minY = ARENA.wallPadding + margin;
   const maxY = ARENA.height - ARENA.wallPadding - margin;
 
   if (x < minX || x > maxX || y < minY || y > maxY) {
+    return false;
+  }
+
+  const tunnel = state.tunnel;
+  if (
+    avoidTunnel &&
+    tunnel &&
+    x + margin > tunnel.x &&
+    x - margin < tunnel.x + tunnel.width &&
+    y + margin > tunnel.y &&
+    y - margin < tunnel.y + tunnel.height
+  ) {
     return false;
   }
 
@@ -177,7 +269,14 @@ export function isWalkablePoint(x, y, margin, state) {
   return true;
 }
 
-export function findWalkablePosition(state, margin, nearX = null, nearY = null, maxOffset = 95) {
+export function findWalkablePosition(
+  state,
+  margin,
+  nearX = null,
+  nearY = null,
+  maxOffset = 95,
+  avoidTunnel = false
+) {
   const attempts = 45;
   for (let i = 0; i < attempts; i += 1) {
     let x;
@@ -192,7 +291,7 @@ export function findWalkablePosition(state, margin, nearX = null, nearY = null, 
       y = randomBetween(ARENA.wallPadding + margin, ARENA.height - ARENA.wallPadding - margin);
     }
 
-    if (isWalkablePoint(x, y, margin, state)) {
+    if (isWalkablePoint(x, y, margin, state, avoidTunnel)) {
       return { x, y };
     }
   }
@@ -216,10 +315,11 @@ export function spawnMess(state, options = {}) {
   if (!kind) {
     const isFever = state.timeRemaining <= 10;
     const rareChance = isFever ? ROUND.feverRareMessChance : ROUND.rareMessChance;
+    const pool = state.room?.messKinds || STANDARD_MESS_KINDS;
     kind =
       Math.random() < rareChance
         ? 'rare'
-        : STANDARD_MESS_KINDS[Math.floor(Math.random() * STANDARD_MESS_KINDS.length)];
+        : pool[Math.floor(Math.random() * pool.length)];
   }
 
   const points = kind === 'golden_fish' ? 5 : kind === 'rare' ? 2 : 1;
@@ -238,8 +338,13 @@ export function spawnMess(state, options = {}) {
   return mess;
 }
 
+const MAX_GAME_PARTICLES = 60;
+
 export function spawnParticles(state, x, y, color, count = 8, floatingText = null) {
   for (let i = 0; i < count; i += 1) {
+    if (state.particles.length >= MAX_GAME_PARTICLES) {
+      state.particles.shift();
+    }
     const angle = (Math.PI * 2 * i) / count + randomBetween(-0.25, 0.25);
     const speed = randomBetween(45, 125);
     state.particles.push({
@@ -256,6 +361,9 @@ export function spawnParticles(state, x, y, color, count = 8, floatingText = nul
   }
 
   if (floatingText) {
+    if (state.particles.length >= MAX_GAME_PARTICLES) {
+      state.particles.shift();
+    }
     state.particles.push({
       x,
       y: y - 10,

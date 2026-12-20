@@ -1,5 +1,19 @@
-import { ARENA, CAT_TUNNEL, PHYSICS, ROUND, RUG_AREA } from './config.js';
-import { randomBetween, spawnMess, spawnParticles } from './entities.js';
+import {
+  ARENA,
+  BOX_EVENT,
+  CAT_TUNNEL,
+  LASER_EVENT,
+  PHYSICS,
+  ROUND,
+  RUG_AREA,
+  TOY_BALL,
+} from './config.js';
+import {
+  findWalkablePosition,
+  randomBetween,
+  spawnMess,
+  spawnParticles,
+} from './entities.js';
 import { audio } from './audio.js';
 
 const pressedKeys = new Set();
@@ -86,12 +100,13 @@ function normalizeAngleDiff(target, current) {
   return diff;
 }
 
-function isOnRug(x, y) {
+function isOnRug(x, y, rug) {
+  if (!rug) return false;
   return (
-    x >= RUG_AREA.x &&
-    x <= RUG_AREA.x + RUG_AREA.width &&
-    y >= RUG_AREA.y &&
-    y <= RUG_AREA.y + RUG_AREA.height
+    x >= rug.x &&
+    x <= rug.x + rug.width &&
+    y >= rug.y &&
+    y <= rug.y + rug.height
   );
 }
 
@@ -135,28 +150,43 @@ export function updateVacuumMotion(cat, input, dt, state) {
     });
   }
 
-  // Check if vacuum is zooming through the pass-through white cat tunnel
+  // Check if vacuum is zooming through the pass-through white cat tunnel (when present in room)
+  const tunnel = state.tunnel;
   const inTunnel =
-    cat.x >= CAT_TUNNEL.x &&
-    cat.x <= CAT_TUNNEL.x + CAT_TUNNEL.width &&
-    cat.y >= CAT_TUNNEL.y &&
-    cat.y <= CAT_TUNNEL.y + CAT_TUNNEL.height;
+    tunnel &&
+    cat.x >= tunnel.x &&
+    cat.x <= tunnel.x + tunnel.width &&
+    cat.y >= tunnel.y &&
+    cat.y <= tunnel.y + tunnel.height;
   if (inTunnel) {
-    cat.tunnelBoostTimer = CAT_TUNNEL.boostDuration;
+    cat.tunnelBoostTimer = tunnel.boostDuration;
   } else if (cat.tunnelBoostTimer > 0) {
     cat.tunnelBoostTimer = Math.max(0, cat.tunnelBoostTimer - dt);
   }
 
-  const onPuddle = isInPuddle(cat.x, cat.y, state.puddles || []);
-  const onRug = !onPuddle && isOnRug(cat.x, cat.y);
+  if (cat.boxBuffTimer > 0) {
+    cat.boxBuffTimer = Math.max(0, cat.boxBuffTimer - dt);
+  }
+  if (cat.tangleTimer > 0) {
+    cat.tangleTimer = Math.max(0, cat.tangleTimer - dt);
+  }
 
-  const tunnelMult = cat.tunnelBoostTimer > 0 ? CAT_TUNNEL.boostMultiplier : 1;
+  const hasBoxShield = (cat.boxBuffTimer || 0) > 0;
+  const isTangled = (cat.tangleTimer || 0) > 0;
+  const onPuddle = !hasBoxShield && isInPuddle(cat.x, cat.y, state.puddles || []);
+  const onRug = !onPuddle && isOnRug(cat.x, cat.y, state.rug);
+
+  const tunnelMult = cat.tunnelBoostTimer > 0 ? (tunnel?.boostMultiplier || CAT_TUNNEL.boostMultiplier) : 1;
   const dashMult = cat.dashTimer > 0 ? PHYSICS.dashSpeedMultiplier : 1;
-  const speedBoost = Math.max(tunnelMult, dashMult);
+  const boxMult = hasBoxShield ? BOX_EVENT.speedMultiplier : 1;
+  const tangleMult = isTangled ? 0.42 : 1;
+  const speedBoost = Math.max(tunnelMult, dashMult) * boxMult * tangleMult;
 
-  // Surface-aware lateral damping & coasting drag
-  const turnDamping = onPuddle ? 0.45 : onRug ? 2.45 : 1.8;
-  const coastDrag = onPuddle ? PHYSICS.drag * 0.25 : onRug ? PHYSICS.drag * 1.25 : PHYSICS.drag;
+  // Room-driven surface friction & drift (Kitchen tiles have lower friction)
+  const roomFriction = state.room?.frictionScale ?? 1.0;
+  const roomTurnDamp = state.room?.turnDampingScale ?? 1.0;
+  const turnDamping = (onPuddle ? 0.45 : onRug ? 2.45 : 1.8) * roomTurnDamp;
+  const coastDrag = (onPuddle ? PHYSICS.drag * 0.25 : onRug ? PHYSICS.drag * 1.25 : PHYSICS.drag) * roomFriction;
 
   if (hasInput) {
     // Emit drift dust clouds when sharply reversing or sliding on a puddle at speed
@@ -343,7 +373,7 @@ function resolveKnockables(cat, state) {
       obj.cooldown = obj.cooldownDuration;
       obj.tipAngle = Math.atan2(dy, dx) + 0.65;
 
-      const forceKind = obj.kind === 'feeder' ? 'kibble' : null;
+      const forceKind = obj.kind === 'feeder' ? 'kibble' : obj.kind === 'milk' ? 'milk' : null;
       for (let i = 0; i < obj.burstCount; i += 1) {
         spawnMess(state, {
           forceKind,
@@ -355,10 +385,12 @@ function resolveKnockables(cat, state) {
 
       let particleColor = '#74bf78';
       let labelText = 'CRASH!';
-      if (obj.kind === 'water') {
-        particleColor = '#7be3d8';
-        labelText = 'SPLASH!';
+      if (obj.kind === 'water' || obj.kind === 'milk') {
+        const isMilk = obj.kind === 'milk';
+        particleColor = isMilk ? '#fff9ef' : '#7be3d8';
+        labelText = isMilk ? 'MILK SPILL!' : 'SPLASH!';
         state.puddles.push({
+          kind: isMilk ? 'milk' : 'water',
           x: Math.max(ARENA.wallPadding + 48, Math.min(ARENA.width - ARENA.wallPadding - 48, obj.x - nx * 24)),
           y: Math.max(ARENA.wallPadding + 48, Math.min(ARENA.height - ARENA.wallPadding - 48, obj.y - ny * 24)),
           radius: PHYSICS.puddleRadius,
@@ -421,20 +453,22 @@ function resolveVacuumPairCollision(v1, v2, state) {
   if (velAlongNormal < 0) {
     const restitution = 0.95;
     const impulseMag = (-(1 + restitution) * velAlongNormal) / invMassSum;
+    const shield1 = (v1.boxBuffTimer || 0) > 0 ? 0.15 : 1;
+    const shield2 = (v2.boxBuffTimer || 0) > 0 ? 0.15 : 1;
 
-    v1.vx -= impulseMag * invM1 * nx;
-    v1.vy -= impulseMag * invM1 * ny;
-    v2.vx += impulseMag * invM2 * nx;
-    v2.vy += impulseMag * invM2 * ny;
+    v1.vx -= impulseMag * invM1 * nx * shield1;
+    v1.vy -= impulseMag * invM1 * ny * shield1;
+    v2.vx += impulseMag * invM2 * nx * shield2;
+    v2.vy += impulseMag * invM2 * ny * shield2;
 
     // Extra punchy arcade knockback on high-speed rams
     const impactStrength = -velAlongNormal;
     if (impactStrength > 95) {
       const bonus = PHYSICS.vacuumBounceImpulse * 0.45;
-      v1.vx -= bonus * (invM1 / invMassSum) * nx;
-      v1.vy -= bonus * (invM1 / invMassSum) * ny;
-      v2.vx += bonus * (invM2 / invMassSum) * nx;
-      v2.vy += bonus * (invM2 / invMassSum) * ny;
+      v1.vx -= bonus * (invM1 / invMassSum) * nx * shield1;
+      v1.vy -= bonus * (invM1 / invMassSum) * ny * shield1;
+      v2.vx += bonus * (invM2 / invMassSum) * nx * shield2;
+      v2.vy += bonus * (invM2 / invMassSum) * ny * shield2;
 
       // Cosmetic spin-out on the struck vacuum
       const spinDir = v1.x * ny - v1.y * nx >= 0 ? 1 : -1;
@@ -592,6 +626,322 @@ function updateToysPhysics(state, dt) {
   }
 }
 
+function resolveBallObstacleBounce(ball, obs, bounce) {
+  const closestX = Math.max(obs.x, Math.min(ball.x, obs.x + obs.width));
+  const closestY = Math.max(obs.y, Math.min(ball.y, obs.y + obs.height));
+  const dx = ball.x - closestX;
+  const dy = ball.y - closestY;
+  const distSq = dx * dx + dy * dy;
+  if (distSq >= ball.radius * ball.radius) return;
+
+  let nx = 0;
+  let ny = 0;
+  let overlap = 0;
+  if (distSq > 0.0001) {
+    const dist = Math.sqrt(distSq);
+    nx = dx / dist;
+    ny = dy / dist;
+    overlap = ball.radius - dist;
+  } else {
+    const leftPen = ball.x - obs.x;
+    const rightPen = obs.x + obs.width - ball.x;
+    const topPen = ball.y - obs.y;
+    const bottomPen = obs.y + obs.height - ball.y;
+    const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+    if (minPen === leftPen) nx = -1;
+    else if (minPen === rightPen) nx = 1;
+    else if (minPen === topPen) ny = -1;
+    else ny = 1;
+    overlap = ball.radius + minPen;
+  }
+
+  ball.x += nx * overlap;
+  ball.y += ny * overlap;
+  const vn = ball.vx * nx + ball.vy * ny;
+  if (vn < 0) {
+    ball.vx -= (1 + bounce) * vn * nx;
+    ball.vy -= (1 + bounce) * vn * ny;
+  }
+}
+
+function stepLaserEvent(state, dt) {
+  const laser = state.laser;
+  if (!laser) return;
+
+  if (!laser.active) {
+    laser.spawnTimer += dt;
+    if (laser.spawnTimer >= LASER_EVENT.spawnInterval) {
+      const pos = findWalkablePosition(state, LASER_EVENT.radius + 10, null, null, 95, true);
+      if (pos) {
+        laser.active = true;
+        laser.x = pos.x;
+        laser.y = pos.y;
+        laser.vx = 0;
+        laser.vy = 0;
+        laser.activeTimer = LASER_EVENT.activeDuration;
+        laser.spawnTimer = 0;
+        laser.retargetTimer = 0;
+      }
+    }
+    return;
+  }
+
+  laser.activeTimer -= dt;
+  if (laser.activeTimer <= 0) {
+    laser.active = false;
+    return;
+  }
+
+  laser.retargetTimer -= dt;
+  const distToTarget = Math.hypot(laser.targetX - laser.x, laser.targetY - laser.y);
+  if (laser.retargetTimer <= 0 || distToTarget < 24) {
+    const next = findWalkablePosition(state, LASER_EVENT.radius + 14, null, null, 95, true);
+    if (next) {
+      laser.targetX = next.x;
+      laser.targetY = next.y;
+    }
+    laser.retargetTimer = LASER_EVENT.retargetInterval;
+  }
+
+  const dx = laser.targetX - laser.x;
+  const dy = laser.targetY - laser.y;
+  const dist = Math.max(0.001, Math.hypot(dx, dy));
+  const desiredVx = (dx / dist) * LASER_EVENT.speed;
+  const desiredVy = (dy / dist) * LASER_EVENT.speed;
+  const steer = 1 - Math.exp(-7 * dt);
+  laser.vx += (desiredVx - laser.vx) * steer;
+  laser.vy += (desiredVy - laser.vy) * steer;
+
+  laser.x += laser.vx * dt;
+  laser.y += laser.vy * dt;
+
+  // Keep laser dot cleanly inside walls and outside static furniture/tunnel
+  const pad = ARENA.wallPadding + LASER_EVENT.radius + 4;
+  if (laser.x < pad) {
+    laser.x = pad;
+    laser.vx = Math.abs(laser.vx);
+  } else if (laser.x > ARENA.width - pad) {
+    laser.x = ARENA.width - pad;
+    laser.vx = -Math.abs(laser.vx);
+  }
+  if (laser.y < pad) {
+    laser.y = pad;
+    laser.vy = Math.abs(laser.vy);
+  } else if (laser.y > ARENA.height - pad) {
+    laser.y = ARENA.height - pad;
+    laser.vy = -Math.abs(laser.vy);
+  }
+
+  const laserBody = { x: laser.x, y: laser.y, vx: laser.vx, vy: laser.vy, radius: LASER_EVENT.radius + 2 };
+  for (const obs of state.obstacles) {
+    resolveBallObstacleBounce(laserBody, obs, 0.9);
+  }
+  if (state.tunnel) {
+    resolveBallObstacleBounce(laserBody, state.tunnel, 0.9);
+  }
+  laser.x = laserBody.x;
+  laser.y = laserBody.y;
+  laser.vx = laserBody.vx;
+  laser.vy = laserBody.vy;
+
+  for (const cat of state.vacuums) {
+    const cdx = cat.x - laser.x;
+    const cdy = cat.y - laser.y;
+    const catchR = cat.radius + LASER_EVENT.radius;
+    if (cdx * cdx + cdy * cdy <= catchR * catchR) {
+      cat.score += LASER_EVENT.points;
+      laser.active = false;
+      spawnParticles(state, laser.x, laser.y, '#ff4d5a', 14, 'LASER +3!');
+      audio.playLaserCatch();
+      state.pendingEvents?.push({
+        kind: 'laser_catch',
+        x: laser.x,
+        y: laser.y,
+      });
+      return;
+    }
+  }
+}
+
+function stepBoxEvent(state, dt) {
+  const box = state.box;
+  if (!box) return;
+
+  if (!box.active) {
+    box.spawnTimer += dt;
+    if (box.spawnTimer >= BOX_EVENT.spawnInterval) {
+      const pos =
+        findWalkablePosition(state, BOX_EVENT.radius + 6, ARENA.width * 0.5, ARENA.height * 0.5, 140, true) ||
+        findWalkablePosition(state, BOX_EVENT.radius + 6, null, null, 95, true);
+      if (pos) {
+        box.active = true;
+        box.x = pos.x;
+        box.y = pos.y;
+        box.lifeTimer = BOX_EVENT.lifetime;
+        box.spawnTimer = 0;
+      }
+    }
+    return;
+  }
+
+  box.lifeTimer -= dt;
+  if (box.lifeTimer <= 0) {
+    box.active = false;
+    return;
+  }
+
+  for (const cat of state.vacuums) {
+    const dx = cat.x - box.x;
+    const dy = cat.y - box.y;
+    const claimR = cat.radius + box.radius - 2;
+    if (dx * dx + dy * dy <= claimR * claimR) {
+      box.active = false;
+      cat.boxBuffTimer = BOX_EVENT.buffDuration;
+      spawnParticles(state, box.x, box.y, '#ffd166', 12, 'BOX SHIELD!');
+      audio.playBoxClaim();
+      state.pendingEvents?.push({
+        kind: 'box_claim',
+        x: box.x,
+        y: box.y,
+      });
+      return;
+    }
+  }
+}
+
+function stepToyBall(state, dt) {
+  const ball = state.ball;
+  if (!ball) return;
+
+  if (ball.hitCooldown > 0) {
+    ball.hitCooldown = Math.max(0, ball.hitCooldown - dt);
+  }
+
+  ball.x += ball.vx * dt;
+  ball.y += ball.vy * dt;
+  const friction = Math.exp(-TOY_BALL.friction * dt);
+  ball.vx *= friction;
+  ball.vy *= friction;
+
+  const ballSpeed = Math.hypot(ball.vx, ball.vy);
+  if (ballSpeed < 4) {
+    ball.vx = 0;
+    ball.vy = 0;
+  } else {
+    ball.spinAngle += (ballSpeed / Math.max(1, ball.radius)) * dt * 0.45;
+  }
+
+  const pad = ARENA.wallPadding + ball.radius;
+  if (ball.x < pad) {
+    ball.x = pad;
+    ball.vx = Math.abs(ball.vx) * TOY_BALL.wallBounce;
+  } else if (ball.x > ARENA.width - pad) {
+    ball.x = ARENA.width - pad;
+    ball.vx = -Math.abs(ball.vx) * TOY_BALL.wallBounce;
+  }
+  if (ball.y < pad) {
+    ball.y = pad;
+    ball.vy = Math.abs(ball.vy) * TOY_BALL.wallBounce;
+  } else if (ball.y > ARENA.height - pad) {
+    ball.y = ARENA.height - pad;
+    ball.vy = -Math.abs(ball.vy) * TOY_BALL.wallBounce;
+  }
+
+  for (const obs of state.obstacles) {
+    resolveBallObstacleBounce(ball, obs, TOY_BALL.obstacleBounce);
+  }
+  if (state.tunnel) {
+    resolveBallObstacleBounce(ball, state.tunnel, TOY_BALL.obstacleBounce);
+  }
+
+  for (const cat of state.vacuums) {
+    const dx = ball.x - cat.x;
+    const dy = ball.y - cat.y;
+    const minDist = cat.radius + ball.radius;
+    const distSq = dx * dx + dy * dy;
+    if (distSq >= minDist * minDist) continue;
+
+    const dist = Math.max(0.001, Math.sqrt(distSq));
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const overlap = minDist - dist;
+    ball.x += nx * (overlap + 1);
+    ball.y += ny * (overlap + 1);
+
+    const catSpeed = Math.hypot(cat.vx, cat.vy);
+    const curBallSpeed = Math.hypot(ball.vx, ball.vy);
+
+    if (
+      curBallSpeed >= TOY_BALL.hitCatSpeedThreshold &&
+      ball.hitCooldown <= 0 &&
+      cat.id !== ball.lastKickerId
+    ) {
+      if ((cat.boxBuffTimer || 0) <= 0) {
+        const bnx = ball.vx / curBallSpeed;
+        const bny = ball.vy / curBallSpeed;
+        cat.vx += bnx * TOY_BALL.catBumpImpulse;
+        cat.vy += bny * TOY_BALL.catBumpImpulse;
+      }
+      ball.vx *= -0.55;
+      ball.vy *= -0.55;
+      ball.hitCooldown = TOY_BALL.hitCooldown;
+      ball.lastKickerId = null;
+      spawnParticles(state, cat.x, cat.y, '#ff9f68', 7, 'BOING!');
+      audio.playBallKick();
+      state.pendingEvents?.push({
+        kind: 'ball_hit',
+        x: cat.x,
+        y: cat.y,
+      });
+    } else if (catSpeed > 35 || cat.dashTimer > 0) {
+      const kickSpeed = Math.min(
+        TOY_BALL.maxSpeed,
+        Math.max(210, catSpeed * TOY_BALL.kickMultiplier) + (cat.dashTimer > 0 ? TOY_BALL.dashKickBonus : 0)
+      );
+      ball.vx = nx * kickSpeed;
+      ball.vy = ny * kickSpeed;
+      ball.lastKickerId = cat.id;
+      audio.playBallKick();
+    } else {
+      ball.vx = nx * 130;
+      ball.vy = ny * 130;
+    }
+  }
+}
+
+function stepBedroomCables(state, dt) {
+  const cables = state.cables;
+  if (!cables || cables.length === 0) return;
+
+  for (const cable of cables) {
+    if (cable.cooldown > 0) {
+      cable.cooldown = Math.max(0, cable.cooldown - dt);
+      continue;
+    }
+
+    for (const cat of state.vacuums) {
+      if ((cat.tangleTimer || 0) > 0 || (cat.boxBuffTimer || 0) > 0) continue;
+      const dx = cat.x - cable.x;
+      const dy = cat.y - cable.y;
+      const hitR = cat.radius + cable.radius * 0.72;
+      if (dx * dx + dy * dy <= hitR * hitR) {
+        cat.tangleTimer = 1.0;
+        cable.cooldown = cable.cooldownDuration || 4.5;
+        cat.vx *= 0.45;
+        cat.vy *= 0.45;
+        spawnParticles(state, cat.x, cat.y, '#9bb7d4', 10, 'TANGLED!');
+        audio.playTangle();
+        state.pendingEvents?.push({
+          kind: 'tangle',
+          x: cat.x,
+          y: cat.y,
+        });
+        break;
+      }
+    }
+  }
+}
+
 export function stepWorld(state, dt, getBotInput, getRemoteInput = null) {
   if (state.shakeTimer > 0) {
     state.shakeTimer = Math.max(0, state.shakeTimer - dt);
@@ -686,8 +1036,12 @@ export function stepWorld(state, dt, getBotInput, getRemoteInput = null) {
     resolveMessPickups(cat, state);
   }
 
-  // Kickable floor toys
+  // Kickable floor toys & interactive arena events
   updateToysPhysics(state, dt);
+  stepBedroomCables(state, dt);
+  stepLaserEvent(state, dt);
+  stepBoxEvent(state, dt);
+  stepToyBall(state, dt);
 
   // Update particles
   for (let i = state.particles.length - 1; i >= 0; i -= 1) {

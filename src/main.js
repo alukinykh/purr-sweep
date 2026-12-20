@@ -10,11 +10,14 @@ import {
 import { getBotInput } from './ai.js';
 import { renderGame } from './renderer.js';
 import { audio } from './audio.js';
+import { assets } from './assets.js';
 import { createUI } from './ui.js';
 import { OnlineClient } from './network.js';
 
+assets.preloadAll();
+
 const canvas = document.getElementById('game-canvas');
-const ctx = canvas.getContext('2d');
+const ctx = canvas.getContext('2d', { alpha: false });
 const state = createGameState();
 
 let remoteInput = { ix: 0, iy: 0, dash: false };
@@ -26,6 +29,7 @@ function buildSnapshot() {
   const events = state.pendingEvents.splice(0);
   return {
     screen: state.screen,
+    roomId: state.roomId,
     timeRemaining: state.timeRemaining,
     countdownTimer: Math.round(state.countdownTimer * 100) / 100,
     vacuums: state.vacuums.map((v) => ({
@@ -37,6 +41,8 @@ function buildSnapshot() {
       score: v.score,
       begTimer: Math.round(v.begTimer * 100) / 100,
       dashCooldown: Math.round(v.dashCooldown * 100) / 100,
+      boxBuffTimer: Math.round((v.boxBuffTimer || 0) * 100) / 100,
+      tangleTimer: Math.round((v.tangleTimer || 0) * 100) / 100,
     })),
     messes: state.messes.map((m) => ({
       id: m.id,
@@ -70,6 +76,34 @@ function buildSnapshot() {
       cooldown: Math.round(k.cooldown * 10) / 10,
       tipAngle: k.tipAngle,
     })),
+    cables: (state.cables || []).map((c) => ({
+      cooldown: Math.round(c.cooldown * 10) / 10,
+    })),
+    laser: state.laser
+      ? {
+          active: state.laser.active,
+          x: Math.round(state.laser.x * 10) / 10,
+          y: Math.round(state.laser.y * 10) / 10,
+          activeTimer: Math.round(state.laser.activeTimer * 10) / 10,
+        }
+      : null,
+    box: state.box
+      ? {
+          active: state.box.active,
+          x: Math.round(state.box.x),
+          y: Math.round(state.box.y),
+          lifeTimer: Math.round(state.box.lifeTimer * 10) / 10,
+        }
+      : null,
+    ball: state.ball
+      ? {
+          x: Math.round(state.ball.x * 10) / 10,
+          y: Math.round(state.ball.y * 10) / 10,
+          vx: Math.round(state.ball.vx * 10) / 10,
+          vy: Math.round(state.ball.vy * 10) / 10,
+          spinAngle: Math.round(state.ball.spinAngle * 100) / 100,
+        }
+      : null,
     events,
   };
 }
@@ -107,11 +141,37 @@ function applySnapshot(snapshot) {
     v.score = sv.score;
     v.begTimer = sv.begTimer;
     v.dashCooldown = sv.dashCooldown || 0;
+    v.boxBuffTimer = sv.boxBuffTimer || 0;
+    v.tangleTimer = sv.tangleTimer || 0;
   });
 
   state.messes = snapshot.messes;
   if (snapshot.puddles) state.puddles = snapshot.puddles;
   if (snapshot.toys) state.toys = snapshot.toys;
+  if (snapshot.cables && state.cables) {
+    snapshot.cables.forEach((sc, idx) => {
+      if (state.cables[idx]) state.cables[idx].cooldown = sc.cooldown;
+    });
+  }
+  if (snapshot.laser && state.laser) {
+    state.laser.active = snapshot.laser.active;
+    state.laser.x = snapshot.laser.x;
+    state.laser.y = snapshot.laser.y;
+    state.laser.activeTimer = snapshot.laser.activeTimer;
+  }
+  if (snapshot.box && state.box) {
+    state.box.active = snapshot.box.active;
+    state.box.x = snapshot.box.x;
+    state.box.y = snapshot.box.y;
+    state.box.lifeTimer = snapshot.box.lifeTimer;
+  }
+  if (snapshot.ball && state.ball) {
+    state.ball.x = snapshot.ball.x;
+    state.ball.y = snapshot.ball.y;
+    state.ball.vx = snapshot.ball.vx;
+    state.ball.vy = snapshot.ball.vy;
+    state.ball.spinAngle = snapshot.ball.spinAngle;
+  }
   snapshot.knockables.forEach((sk, idx) => {
     const k = state.knockables[idx];
     if (!k) return;
@@ -139,6 +199,18 @@ function applySnapshot(snapshot) {
     } else if (ev.kind === 'golden_drop') {
       spawnParticles(state, ev.x, ev.y, '#ffd166', 14, 'GOLDEN FISH +5!');
       audio.playGoldenDrop();
+    } else if (ev.kind === 'laser_catch') {
+      spawnParticles(state, ev.x, ev.y, '#ff4d5a', 14, 'LASER +3!');
+      audio.playLaserCatch();
+    } else if (ev.kind === 'box_claim') {
+      spawnParticles(state, ev.x, ev.y, '#ffd166', 12, 'BOX SHIELD!');
+      audio.playBoxClaim();
+    } else if (ev.kind === 'ball_hit') {
+      spawnParticles(state, ev.x, ev.y, '#ff9f68', 7, 'BOING!');
+      audio.playBallKick();
+    } else if (ev.kind === 'tangle') {
+      spawnParticles(state, ev.x, ev.y, '#9bb7d4', 10, 'TANGLED!');
+      audio.playTangle();
     }
   }
 
@@ -148,29 +220,42 @@ function applySnapshot(snapshot) {
     state.screen = 'ended';
     ui.showEndScreen(state);
     audio.playRoundEnd();
-    if (state.vacuums[1].score > state.vacuums[0].score) {
-      audio.playPurr();
+    const winnerId =
+      state.vacuums[0].score > state.vacuums[1].score
+        ? 'p1'
+        : state.vacuums[1].score > state.vacuums[0].score
+        ? 'p2'
+        : null;
+    if (winnerId) {
+      audio.playPurr(winnerId);
     }
   } else if (snapshot.screen === 'playing' && state.screen !== 'playing') {
     state.screen = 'playing';
+    audio.stopPurr();
     ui.showPlaying('online', 'guest', onlineHostCat);
   }
 }
 
 let onlineHostCat = 'p1';
+let onlineArenaId = 'living';
 
 const online = new OnlineClient({
-  onRoomCreated(code, hostCat, lanHost, port) {
+  onRoomCreated(code, hostCat, lanHost, port, arenaId) {
     onlineHostCat = hostCat || 'p1';
+    onlineArenaId = arenaId || 'living';
     ui.showOnlineLobby(code, onlineHostCat, lanHost, port);
   },
-  onRoomReady(role, _code, hostCat) {
+  onRoomReady(role, _code, hostCat, arenaId) {
     audio.unlock();
     onlineHostCat = hostCat || 'p1';
+    onlineArenaId = arenaId || 'living';
     remoteInput = { ix: 0, iy: 0 };
-    resetMatchState(state, 'online', onlineHostCat);
+    resetMatchState(state, 'online', onlineHostCat, 'normal', onlineArenaId);
     ui.showPlaying('online', role, onlineHostCat);
     ui.updateHUD(state);
+    const localCat = role === 'host' ? onlineHostCat : onlineHostCat === 'p1' ? 'p2' : 'p1';
+    audio.stopPurr();
+    audio.playMeow(localCat, true);
     if (role === 'host') {
       online.sendStateSync(buildSnapshot());
     }
@@ -201,7 +286,7 @@ const online = new OnlineClient({
   onRemotePlayAgain() {
     if (state.mode === 'online' && online.role === 'host') {
       remoteInput = { ix: 0, iy: 0 };
-      resetMatchState(state, 'online', onlineHostCat);
+      resetMatchState(state, 'online', onlineHostCat, 'normal', onlineArenaId);
       ui.showPlaying('online', 'host', onlineHostCat);
       ui.updateHUD(state);
       online.sendStateSync(buildSnapshot());
@@ -210,6 +295,7 @@ const online = new OnlineClient({
   onRemotePause() {
     if (state.mode === 'online' && state.screen === 'playing') {
       state.screen = 'paused';
+      audio.stopAmbience();
       ui.showPauseScreen('Paused by opponent.');
     }
   },
@@ -223,7 +309,7 @@ const online = new OnlineClient({
     if (state.mode === 'online') {
       if (online.role === 'host') {
         remoteInput = { ix: 0, iy: 0 };
-        resetMatchState(state, 'online', onlineHostCat);
+        resetMatchState(state, 'online', onlineHostCat, 'normal', onlineArenaId);
         ui.showPlaying('online', 'host', onlineHostCat);
         ui.updateHUD(state);
         online.sendStateSync(buildSnapshot());
@@ -233,17 +319,19 @@ const online = new OnlineClient({
 });
 
 const ui = createUI({
-  onStartBot(selectedCatId, botDifficulty) {
+  onStartBot(selectedCatId, botDifficulty, roomId = 'living') {
     audio.unlock();
+    audio.stopPurr();
     online.leaveRoom();
-    resetMatchState(state, '1p', selectedCatId, botDifficulty);
+    resetMatchState(state, '1p', selectedCatId, botDifficulty, roomId);
     ui.showPlaying('1p', null, selectedCatId, botDifficulty);
     ui.updateHUD(state);
+    audio.playMeow(selectedCatId || 'p1', true);
   },
-  async onCreateOnline(selectedCatId) {
+  async onCreateOnline(selectedCatId, roomId = 'living') {
     audio.unlock();
     try {
-      await online.createRoom(selectedCatId);
+      await online.createRoom(selectedCatId, roomId);
     } catch (err) {
       ui.showOnlineError(err.message);
     }
@@ -267,10 +355,11 @@ const ui = createUI({
   },
   onPlayAgain() {
     audio.unlock();
+    audio.stopPurr();
     if (state.mode === 'online') {
       if (online.role === 'host') {
         remoteInput = { ix: 0, iy: 0 };
-        resetMatchState(state, 'online', onlineHostCat);
+        resetMatchState(state, 'online', onlineHostCat, 'normal', onlineArenaId);
         ui.showPlaying('online', 'host', onlineHostCat);
         ui.updateHUD(state);
         online.sendStateSync(buildSnapshot());
@@ -279,11 +368,19 @@ const ui = createUI({
       }
       return;
     }
-    resetMatchState(state, state.mode, state.selectedCatId || 'p1', state.botDifficulty || 'normal');
+    resetMatchState(
+      state,
+      state.mode,
+      state.selectedCatId || 'p1',
+      state.botDifficulty || 'normal',
+      state.roomId || 'living'
+    );
     ui.showPlaying(state.mode, null, state.selectedCatId || 'p1', state.botDifficulty || 'normal');
     ui.updateHUD(state);
   },
   onChangeMode() {
+    audio.stopAmbience();
+    audio.stopPurr();
     if (state.mode === 'online') {
       online.leaveRoom();
     }
@@ -296,6 +393,7 @@ const ui = createUI({
   onPauseToggle() {
     if (state.screen === 'playing') {
       state.screen = 'paused';
+      audio.stopAmbience();
       ui.showPauseScreen();
       if (state.mode === 'online') online.sendPause();
     } else if (state.screen === 'paused') {
@@ -404,8 +502,14 @@ function gameLoop(now) {
         ui.updateHUD(state);
         ui.showEndScreen(state);
         audio.playRoundEnd();
-        if (state.vacuums[1].score > state.vacuums[0].score) {
-          audio.playPurr();
+        const winnerId =
+          state.vacuums[0].score > state.vacuums[1].score
+            ? 'p1'
+            : state.vacuums[1].score > state.vacuums[0].score
+            ? 'p2'
+            : null;
+        if (winnerId) {
+          audio.playPurr(winnerId);
         }
 
         if (state.mode === 'online' && online.role === 'host') {

@@ -321,8 +321,8 @@ input {
 }
 
 .cat-preview canvas {
-  border-radius: 12px;
-  background: rgba(255, 248, 240, 0.06);
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 62%, rgba(255, 245, 228, 0.14), rgba(255, 248, 240, 0.04));
   flex-shrink: 0;
 }
 
@@ -357,7 +357,27 @@ input {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.room-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.14s ease;
+}
+
+.room-btn.active {
+  background: var(--p2-color);
+  color: #161a19;
+  border-color: transparent;
 }
 
 .difficulty-label {

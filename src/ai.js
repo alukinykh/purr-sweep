@@ -80,7 +80,9 @@ export function getBotInput(bot, state, dt = 0.016) {
   bot.aiRetargetTimer = (bot.aiRetargetTimer || 0) - dt;
   let target = state.messes.find((m) => m.id === bot.aiTargetMessId) || null;
 
-  if (!target || bot.aiRetargetTimer <= 0) {
+  if (state.laser?.active) {
+    target = { x: state.laser.x, y: state.laser.y };
+  } else if (!target || bot.aiRetargetTimer <= 0) {
     bot.aiRetargetTimer = diff.retargetInterval;
     let bestScore = Infinity;
     target = null;
@@ -176,6 +178,25 @@ export function getBotInput(bot, state, dt = 0.016) {
       const sign = bot.aiSlideSign || 1;
       steerX += (nx * 0.6 + -ny * sign * 0.9) * closeness;
       steerY += (ny * 0.6 + nx * sign * 0.9) * closeness;
+    }
+  }
+
+  // Avoid active Bedroom charging cables when not shielded
+  if ((bot.boxBuffTimer || 0) <= 0) {
+    for (const cable of state.cables || []) {
+      if (cable.cooldown > 0) continue;
+      const dx = bot.x - cable.x;
+      const dy = bot.y - cable.y;
+      const minAvoid = bot.radius + cable.radius + 20;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.001 && dist < minAvoid) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const closeness = (minAvoid - dist) / minAvoid;
+        const sign = bot.aiSlideSign || 1;
+        steerX += (nx * 0.9 + -ny * sign * 1.1) * closeness;
+        steerY += (ny * 0.9 + nx * sign * 1.1) * closeness;
+      }
     }
   }
 

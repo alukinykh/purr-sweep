@@ -1,4 +1,405 @@
 import { ARENA, CAT_PROFILES, CAT_TUNNEL, PHYSICS } from './config.js';
+import { assets } from './assets.js';
+
+const catVisualStates = new Map();
+const visualParticles = [];
+const MAX_VISUAL_PARTICLES = 40;
+let lastVisualTick = 0;
+
+const staticBgCache = new Map();
+let vacuumShadowCanvas = null;
+let laserGlowCanvas = null;
+
+function getStaticBgCanvas(state) {
+  const roomId = state?.roomId || 'living';
+  const cached = staticBgCache.get(roomId);
+  if (cached && cached.obstaclesRef === state.obstacles) {
+    return cached.canvas;
+  }
+  const canvas = cached?.canvas || document.createElement('canvas');
+  canvas.width = ARENA.width;
+  canvas.height = ARENA.height;
+  const bctx = canvas.getContext('2d', { alpha: false });
+  if (bctx) {
+    drawFloorAndWalls(bctx, state);
+    if (state.tunnel) {
+      drawCatTunnelBase(bctx);
+    }
+    drawStaticObstacles(bctx, state.obstacles);
+  }
+  staticBgCache.set(roomId, { canvas, obstaclesRef: state.obstacles });
+  return canvas;
+}
+
+function getVacuumShadowCanvas() {
+  if (vacuumShadowCanvas) return vacuumShadowCanvas;
+  const canvas = document.createElement('canvas');
+  canvas.width = 72;
+  canvas.height = 60;
+  const sctx = canvas.getContext('2d');
+  if (sctx) {
+    sctx.save();
+    sctx.translate(36, 30);
+    sctx.scale(1, 0.82);
+    const grad = sctx.createRadialGradient(0, 0, 8.5, 0, 0, 33);
+    grad.addColorStop(0, 'rgba(18, 12, 8, 0.36)');
+    grad.addColorStop(0.65, 'rgba(18, 12, 8, 0.16)');
+    grad.addColorStop(1, 'rgba(18, 12, 8, 0)');
+    sctx.beginPath();
+    sctx.arc(0, 0, 33, 0, Math.PI * 2);
+    sctx.fillStyle = grad;
+    sctx.fill();
+    sctx.restore();
+  }
+  vacuumShadowCanvas = canvas;
+  return vacuumShadowCanvas;
+}
+
+function getLaserGlowCanvas() {
+  if (laserGlowCanvas) return laserGlowCanvas;
+  const canvas = document.createElement('canvas');
+  canvas.width = 40;
+  canvas.height = 40;
+  const lctx = canvas.getContext('2d');
+  if (lctx) {
+    const grad = lctx.createRadialGradient(20, 20, 1, 20, 20, 19);
+    grad.addColorStop(0, 'rgba(255, 60, 75, 0.95)');
+    grad.addColorStop(0.45, 'rgba(255, 30, 50, 0.48)');
+    grad.addColorStop(1, 'rgba(255, 30, 50, 0)');
+    lctx.beginPath();
+    lctx.arc(20, 20, 19, 0, Math.PI * 2);
+    lctx.fillStyle = grad;
+    lctx.fill();
+  }
+  laserGlowCanvas = canvas;
+  return laserGlowCanvas;
+}
+
+function getCatVisualState(catId) {
+  let entry = catVisualStates.get(catId);
+  if (!entry) {
+    const initialFacing = catId === 'p2' ? -1 : 1;
+    entry = {
+      lastScore: null,
+      lastVx: 0,
+      lastVy: 0,
+      lastShakeTimer: 0,
+      lastScreen: '',
+      reaction: 'none',
+      reactionTimer: 0,
+      wobbleTimer: 0,
+      wobblePhase: 0,
+      blinkTimer: 2.5 + Math.random() * 2,
+      earTwitchTimer: 1.8 + Math.random() * 2,
+      currentPose: 'idle',
+      prevPose: 'idle',
+      poseBlend: 1,
+      poseBlendDuration: 0.26,
+      poseHoldTimer: 0,
+      transitionBounce: 0,
+      happyHopTimer: 0,
+      smoothLean: 0,
+      targetFacing: initialFacing,
+      smoothFacing: initialFacing,
+    };
+    catVisualStates.set(catId, entry);
+  }
+  return entry;
+}
+
+function spawnSparkleDust(x, y, accentColor) {
+  const count = 9;
+  for (let i = 0; i < count; i += 1) {
+    if (visualParticles.length >= MAX_VISUAL_PARTICLES) visualParticles.shift();
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+    const speed = 36 + Math.random() * 68;
+    const isSparkle = i % 2 === 0;
+    visualParticles.push({
+      x: x + (Math.random() - 0.5) * 12,
+      y: y + (Math.random() - 0.5) * 12,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 18,
+      life: isSparkle ? 0.52 : 0.42,
+      maxLife: isSparkle ? 0.52 : 0.42,
+      size: isSparkle ? 4.2 + Math.random() * 2.5 : 3.5 + Math.random() * 3,
+      kind: isSparkle ? 'sparkle' : 'dust',
+      color: isSparkle ? '#ffd166' : accentColor || '#fff5e4',
+      rotation: Math.random() * Math.PI,
+    });
+  }
+}
+
+function stepVisualParticles(dt) {
+  for (let i = visualParticles.length - 1; i >= 0; i -= 1) {
+    const p = visualParticles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 0.94;
+    p.vy *= 0.94;
+    p.rotation += dt * 3.5;
+    p.life -= dt;
+    if (p.life <= 0) {
+      visualParticles.splice(i, 1);
+    }
+  }
+}
+
+function drawVisualParticles(ctx) {
+  for (const p of visualParticles) {
+    const alpha = Math.max(0, p.life / p.maxLife);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(p.x, p.y);
+    if (p.kind === 'sparkle') {
+      ctx.rotate(p.rotation);
+      const r = p.size * (0.6 + 0.4 * alpha);
+      ctx.beginPath();
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i * Math.PI) / 2;
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        ctx.lineTo(Math.cos(a + Math.PI / 4) * (r * 0.34), Math.sin(a + Math.PI / 4) * (r * 0.34));
+      }
+      ctx.closePath();
+      ctx.fillStyle = p.color;
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, p.size * (1.2 - 0.4 * alpha), 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function updateCatVisualStates(state, time) {
+  const dt = lastVisualTick > 0 ? Math.min(0.05, Math.max(0, time - lastVisualTick)) : 0.016;
+  lastVisualTick = time;
+  stepVisualParticles(dt);
+
+  for (const cat of state.vacuums || []) {
+    const vs = getCatVisualState(cat.id);
+
+    // Reset transient pose transitions cleanly when a new match begins
+    if (state.screen !== vs.lastScreen) {
+      if (state.screen === 'playing' && vs.lastScreen !== 'paused') {
+        vs.currentPose = 'idle';
+        vs.prevPose = 'idle';
+        vs.poseBlend = 1;
+        vs.poseHoldTimer = 0;
+        vs.transitionBounce = 0;
+        vs.happyHopTimer = 0;
+        vs.smoothLean = 0;
+        vs.reaction = 'none';
+        vs.reactionTimer = 0;
+      }
+      vs.lastScreen = state.screen;
+    }
+
+    const safeDt = Math.max(0.008, dt);
+    const ax = ((cat.vx || 0) - vs.lastVx) / safeDt;
+    const ay = ((cat.vy || 0) - vs.lastVy) / safeDt;
+    const dv = Math.hypot((cat.vx || 0) - vs.lastVx, (cat.vy || 0) - vs.lastVy);
+
+    if (vs.lastScore !== null && cat.score > vs.lastScore) {
+      vs.reaction = 'happy';
+      vs.reactionTimer = 0.6;
+      vs.wobbleTimer = 0.34;
+      vs.wobblePhase = 0;
+      vs.happyHopTimer = 0.36;
+      spawnSparkleDust(cat.x, cat.y, cat.appearance?.accentColor);
+    } else if (
+      (state.shakeTimer > vs.lastShakeTimer + 0.02 || dv > 135) &&
+      vs.reaction !== 'startled'
+    ) {
+      vs.reaction = 'startled';
+      vs.reactionTimer = 0.5;
+      vs.wobbleTimer = 0.42;
+      vs.wobblePhase = 0;
+    }
+
+    vs.lastScore = cat.score;
+    vs.lastVx = cat.vx || 0;
+    vs.lastVy = cat.vy || 0;
+    vs.lastShakeTimer = state.shakeTimer || 0;
+
+    if (vs.reactionTimer > 0) {
+      vs.reactionTimer = Math.max(0, vs.reactionTimer - dt);
+      if (vs.reactionTimer === 0) vs.reaction = 'none';
+    }
+    if (vs.wobbleTimer > 0) {
+      vs.wobbleTimer = Math.max(0, vs.wobbleTimer - dt);
+      vs.wobblePhase += dt * 28;
+    }
+    if (vs.happyHopTimer > 0) {
+      vs.happyHopTimer = Math.max(0, vs.happyHopTimer - dt);
+    }
+    vs.blinkTimer -= dt;
+    if (vs.blinkTimer < -0.14) {
+      vs.blinkTimer = 2.8 + Math.random() * 2.2;
+    }
+    vs.earTwitchTimer -= dt;
+    if (vs.earTwitchTimer < -0.18) {
+      vs.earTwitchTimer = 2.1 + Math.random() * 2.0;
+    }
+
+    // Smooth acceleration/braking pitch + turn banking lean
+    const velLean = (cat.vx || 0) / 3400;
+    const accelLean = Math.max(-0.08, Math.min(0.08, ax / 7500));
+    const bankLean = Math.max(-0.04, Math.min(0.04, (ay / 9000) * (vs.targetFacing || 1)));
+    const targetLean = Math.max(-0.14, Math.min(0.14, velLean + accelLean + bankLean));
+    vs.smoothLean += (targetLean - vs.smoothLean) * (1 - Math.exp(-8.5 * dt));
+
+    // Soft horizontal facing easing with vertical dead-zone
+    const cosA = Math.cos(cat.angle || 0);
+    if (cosA < -0.25) {
+      vs.targetFacing = -1;
+    } else if (cosA > 0.25) {
+      vs.targetFacing = 1;
+    }
+    const turnAlpha = 1 - Math.exp(-9.5 * dt);
+    vs.smoothFacing += (vs.targetFacing - vs.smoothFacing) * turnAlpha;
+
+    // Determine target pose with wide speed hysteresis and minimum hold
+    const speed = Math.hypot(cat.vx || 0, cat.vy || 0);
+    let desiredPose = vs.currentPose;
+    let isUrgent = false;
+
+    if (vs.reaction === 'startled') {
+      desiredPose = 'startled';
+      isUrgent = true;
+    } else if (vs.reaction === 'happy') {
+      desiredPose = 'happy';
+      isUrgent = true;
+    } else if (vs.currentPose === 'move') {
+      desiredPose = speed < 20 ? 'idle' : 'move';
+    } else if (vs.currentPose === 'idle') {
+      desiredPose = speed > 55 ? 'move' : 'idle';
+    } else {
+      // Returning smoothly from a reaction pose
+      desiredPose = speed > 36 ? 'move' : 'idle';
+      isUrgent = true;
+    }
+
+    if (desiredPose !== vs.currentPose && (isUrgent || vs.poseHoldTimer <= 0)) {
+      vs.prevPose = vs.currentPose;
+      vs.currentPose = desiredPose;
+      vs.poseBlend = 0;
+      vs.poseBlendDuration = isUrgent ? 0.16 : 0.26;
+      vs.poseHoldTimer = isUrgent ? 0.1 : 0.2;
+      vs.transitionBounce = 1;
+    }
+
+    if (vs.poseBlend < 1) {
+      vs.poseBlend = Math.min(1, vs.poseBlend + dt / Math.max(0.05, vs.poseBlendDuration));
+    }
+    if (vs.poseHoldTimer > 0) {
+      vs.poseHoldTimer = Math.max(0, vs.poseHoldTimer - dt);
+    }
+    if (vs.transitionBounce > 0) {
+      vs.transitionBounce = Math.max(0, vs.transitionBounce - dt / 0.22);
+    }
+  }
+}
+
+function drawSinglePoseFrame(ctx, cat, imageEntry, poseKey, speed, alpha, scaleMult = 1) {
+  // Subtle ~6% visual difference (Пухля 5 kg vs Тесла 3 kg) normalized by sprite area
+  const subtleScale = cat.id === 'p1' ? 1.03 : cat.id === 'p2' ? 0.97 : cat.visualScale || 1;
+  const targetSize = (poseKey === 'win' ? 56 : 52) * subtleScale * scaleMult;
+
+  let sx = 0;
+  const sy = 0;
+  const sw = imageEntry.frameWidth || imageEntry.image.naturalWidth;
+  const sh = imageEntry.frameHeight || imageEntry.image.naturalHeight;
+
+  if (imageEntry.isSpriteSheet && imageEntry.frameCount > 1) {
+    let frameIndex = 0;
+    if (poseKey === 'startled' && imageEntry.frameCount >= 4) {
+      frameIndex = 3;
+    } else if (poseKey === 'happy' && imageEntry.frameCount >= 3) {
+      frameIndex = 2;
+    } else if ((poseKey === 'move' || speed > 25) && imageEntry.frameCount >= 2) {
+      frameIndex = 1;
+    }
+    frameIndex = Math.min(imageEntry.frameCount - 1, frameIndex);
+    sx = frameIndex * sw;
+  }
+
+  const norm = Math.sqrt(Math.max(1, sw * sh));
+  const drawW = (sw / norm) * targetSize;
+  const drawH = (sh / norm) * targetSize;
+
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.drawImage(imageEntry.image, sx, sy, sw, sh, -drawW / 2, -drawH, drawW, drawH);
+  ctx.restore();
+  return drawW;
+}
+
+function drawCatSprite(
+  ctx,
+  cat,
+  imageEntry,
+  {
+    facing = 1,
+    speed = 0,
+    reaction = 'none',
+    isBegging = false,
+    time = 0,
+    wobbleTimer = 0,
+    wobblePhase = 0,
+    currentPose = null,
+    prevPose = null,
+    prevImageEntry = null,
+    poseBlend = 1,
+    transitionBounce = 0,
+    happyHopTimer = 0,
+  }
+) {
+  const resolvedPose =
+    currentPose || (reaction === 'startled' ? 'startled' : reaction === 'happy' ? 'happy' : speed > 25 ? 'move' : 'idle');
+
+  const wobbleScale = wobbleTimer > 0 ? 1 + Math.sin(wobblePhase) * 0.08 * (wobbleTimer / 0.42) : 1;
+  const breath = 1 + Math.sin(time * 3.8 + (cat.id === 'p1' ? 0 : 1.4)) * 0.025;
+
+  // Damped elastic squash-and-stretch cushion on pose switches
+  const bounceWave =
+    transitionBounce > 0 ? Math.sin((1 - transitionBounce) * Math.PI * 1.5) * transitionBounce : 0;
+  const hopPhase = happyHopTimer > 0 ? 1 - happyHopTimer / 0.36 : 0;
+  const happyHopArc = happyHopTimer > 0 ? Math.sin(hopPhase * Math.PI) : 0;
+  const elasticX = 1 + bounceWave * 0.075 - happyHopArc * 0.05;
+  const elasticY = 1 - bounceWave * 0.065 + happyHopArc * 0.07;
+  const hopY = -Math.abs(bounceWave) * 2.5 - happyHopArc * 5.5;
+
+  // Clamp facing scale magnitude so 2.5D horizontal turn never collapses to 0px
+  const facingSign = facing < 0 ? -1 : 1;
+  const clampedFacing = facingSign * Math.max(0.18, Math.abs(facing));
+
+  ctx.save();
+  // Anchor bottom-center of the cat silhouette directly onto the vacuum top deck
+  ctx.translate(0, 14 + hopY);
+  ctx.scale(clampedFacing * wobbleScale * elasticX, (2 - wobbleScale) * breath * elasticY);
+
+  // Subtle contact shadow directly beneath the cat on the vacuum deck
+  ctx.beginPath();
+  ctx.ellipse(0, -2 - hopY * 0.5, 18 * (cat.visualScale || 1), 6.5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(18, 12, 8, 0.22)';
+  ctx.fill();
+
+  // Smoothstep cross-fade between outgoing and incoming pose illustrations
+  const isBlending =
+    prevImageEntry && prevPose && prevPose !== resolvedPose && poseBlend < 0.999;
+
+  if (isBlending) {
+    const t = poseBlend * poseBlend * (3 - 2 * poseBlend);
+    drawSinglePoseFrame(ctx, cat, prevImageEntry, prevPose, speed, 1 - t, 1 - 0.04 * t);
+    drawSinglePoseFrame(ctx, cat, imageEntry, resolvedPose, speed, t, 0.96 + 0.04 * t);
+  } else {
+    drawSinglePoseFrame(ctx, cat, imageEntry, resolvedPose, speed, 1, 1);
+  }
+
+  ctx.restore();
+}
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
   const radius = Math.min(r, w / 2, h / 2);
@@ -11,8 +412,121 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawFloorAndWalls(ctx) {
-  // Warm light-oak laminate floor matching the real-life photos
+function drawFloorAndWalls(ctx, state) {
+  const roomId = state?.roomId || 'living';
+
+  if (roomId === 'kitchen') {
+    // Checkered slippery ceramic kitchen tiles
+    const tileSize = 44;
+    for (let y = 0; y < ARENA.height; y += tileSize) {
+      const row = Math.floor(y / tileSize);
+      for (let x = 0; x < ARENA.width; x += tileSize) {
+        const col = Math.floor(x / tileSize);
+        ctx.fillStyle = (row + col) % 2 === 0 ? '#edf2f4' : '#dce5ea';
+        ctx.fillRect(x, y, tileSize, tileSize);
+      }
+    }
+    ctx.strokeStyle = 'rgba(130, 148, 160, 0.25)';
+    ctx.lineWidth = 1;
+    for (let x = tileSize; x < ARENA.width; x += tileSize) {
+      ctx.beginPath();
+      ctx.moveTo(x, ARENA.wallPadding);
+      ctx.lineTo(x, ARENA.height - ARENA.wallPadding);
+      ctx.stroke();
+    }
+    for (let y = tileSize; y < ARENA.height; y += tileSize) {
+      ctx.beginPath();
+      ctx.moveTo(ARENA.wallPadding, y);
+      ctx.lineTo(ARENA.width - ARENA.wallPadding, y);
+      ctx.stroke();
+    }
+
+    // Subtle kitchen window sheen
+    ctx.save();
+    const sunGrad = ctx.createLinearGradient(ARENA.width - 14, 150, 560, 390);
+    sunGrad.addColorStop(0, 'rgba(255, 255, 245, 0.28)');
+    sunGrad.addColorStop(1, 'rgba(255, 255, 245, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(ARENA.wallPadding, ARENA.wallPadding, ARENA.width - ARENA.wallPadding * 2, ARENA.height - ARENA.wallPadding * 2);
+    ctx.restore();
+
+    ctx.strokeStyle = '#60717c';
+    ctx.lineWidth = ARENA.wallPadding * 2;
+    ctx.strokeRect(0, 0, ARENA.width, ARENA.height);
+    ctx.strokeStyle = '#f5f7f8';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(
+      ARENA.wallPadding,
+      ARENA.wallPadding,
+      ARENA.width - ARENA.wallPadding * 2,
+      ARENA.height - ARENA.wallPadding * 2
+    );
+    return;
+  }
+
+  if (roomId === 'bedroom') {
+    // Cozy warm ash-wood bedroom planks
+    ctx.fillStyle = '#d7c1a7';
+    ctx.fillRect(0, 0, ARENA.width, ARENA.height);
+
+    const plankHeight = 38;
+    const tones = ['#d7c1a7', '#ceb598', '#dcc7ae', '#c8ae90'];
+    let rowIdx = 0;
+    for (let y = ARENA.wallPadding; y < ARENA.height - ARENA.wallPadding; y += plankHeight) {
+      const offset = (rowIdx % 2) * 75;
+      let colIdx = 0;
+      for (let x = ARENA.wallPadding - offset; x < ARENA.width - ARENA.wallPadding; x += 150) {
+        ctx.fillStyle = tones[(rowIdx + colIdx) % tones.length];
+        ctx.fillRect(x, y, 150, plankHeight);
+        ctx.strokeStyle = 'rgba(130, 96, 62, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, 150, plankHeight);
+        colIdx += 1;
+      }
+      rowIdx += 1;
+    }
+
+    // Soft bedside woven rug
+    if (state.rug) {
+      const r = state.rug;
+      drawRoundedRect(ctx, r.x, r.y, r.width, r.height, 14);
+      ctx.fillStyle = '#e8dfd5';
+      ctx.fill();
+      ctx.strokeStyle = '#b9a694';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      drawRoundedRect(ctx, r.x + 14, r.y + 14, r.width - 28, r.height - 28, 10);
+      ctx.fillStyle = '#d8e0e6';
+      ctx.fill();
+    }
+
+    // Warm bedside lamp glow
+    const lampX = 355;
+    const lampY = 112;
+    const glow = ctx.createRadialGradient(lampX, lampY, 6, lampX, lampY, 100);
+    glow.addColorStop(0, 'rgba(255, 224, 158, 0.3)');
+    glow.addColorStop(1, 'rgba(255, 224, 158, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(lampX, lampY, 100, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#6c5848';
+    ctx.lineWidth = ARENA.wallPadding * 2;
+    ctx.strokeRect(0, 0, ARENA.width, ARENA.height);
+    ctx.strokeStyle = '#efe7da';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(
+      ARENA.wallPadding,
+      ARENA.wallPadding,
+      ARENA.width - ARENA.wallPadding * 2,
+      ARENA.height - ARENA.wallPadding * 2
+    );
+    return;
+  }
+
+  // Warm light-oak laminate floor matching the real-life photos (Living Room)
   ctx.fillStyle = '#dec49d';
   ctx.fillRect(0, 0, ARENA.width, ARENA.height);
 
@@ -169,12 +683,13 @@ function drawPuddles(ctx, puddles, time) {
     ctx.globalAlpha = fade * 0.65;
     ctx.translate(p.x, p.y);
 
-    // Organic translucent water puddle
+    // Organic translucent water or milk puddle
+    const isMilk = p.kind === 'milk';
     ctx.beginPath();
     ctx.ellipse(0, 0, p.radius, p.radius * 0.78, 0.15, 0, Math.PI * 2);
-    ctx.fillStyle = '#74c4ea';
+    ctx.fillStyle = isMilk ? '#fff9ee' : '#74c4ea';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.strokeStyle = isMilk ? 'rgba(220, 210, 195, 0.75)' : 'rgba(255, 255, 255, 0.55)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
@@ -578,6 +1093,115 @@ function drawStaticObstacles(ctx, obstacles) {
       ctx.strokeStyle = '#f5d9b8';
       ctx.lineWidth = 1.2;
       ctx.stroke();
+    } else if (obs.id === 'kitchen-counter' || obs.id === 'kitchen-island') {
+      drawRoundedRect(ctx, obs.x, obs.y + 6, obs.width, obs.height, 10);
+      ctx.fillStyle = 'rgba(45, 56, 64, 0.35)';
+      ctx.fill();
+
+      drawRoundedRect(ctx, obs.x, obs.y, obs.width, obs.height, 10);
+      ctx.fillStyle = obs.style.base;
+      ctx.fill();
+      ctx.strokeStyle = obs.style.border;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      drawRoundedRect(ctx, obs.x + 6, obs.y + 6, obs.width - 12, obs.height - 12, 7);
+      ctx.fillStyle = obs.style.top;
+      ctx.fill();
+
+      if (obs.id === 'kitchen-counter') {
+        drawRoundedRect(ctx, obs.x + 24, obs.y + 16, 56, 36, 6);
+        ctx.fillStyle = '#b4c2cc';
+        ctx.fill();
+        ctx.strokeStyle = '#7e8f9c';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.fillStyle = '#8b9aa6';
+        ctx.fillRect(obs.x + 49, obs.y + 10, 6, 14);
+      } else {
+        drawRoundedRect(ctx, obs.x + 28, obs.y + 24, 54, 38, 5);
+        ctx.fillStyle = '#cfa06b';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(obs.x + obs.width * 0.72, obs.y + obs.height * 0.5, 18, 0, Math.PI * 2);
+        ctx.fillStyle = '#e7eef2';
+        ctx.fill();
+        ctx.fillStyle = '#ff8a5b';
+        ctx.beginPath();
+        ctx.arc(obs.x + obs.width * 0.7, obs.y + obs.height * 0.46, 6, 0, Math.PI * 2);
+        ctx.arc(obs.x + obs.width * 0.75, obs.y + obs.height * 0.53, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (obs.id === 'kitchen-fridge') {
+      drawRoundedRect(ctx, obs.x, obs.y + 7, obs.width, obs.height, 10);
+      ctx.fillStyle = '#75828d';
+      ctx.fill();
+      drawRoundedRect(ctx, obs.x, obs.y, obs.width, obs.height, 10);
+      ctx.fillStyle = obs.style.top;
+      ctx.fill();
+      ctx.strokeStyle = obs.style.border;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = '#8b99a6';
+      ctx.fillRect(obs.x + 14, obs.y + 20, 6, obs.height - 40);
+      ctx.fillStyle = '#ff6b6b';
+      ctx.fillRect(obs.x + 48, obs.y + 22, 10, 10);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(obs.x + 66, obs.y + 28, 12, 8);
+    } else if (obs.id === 'bedroom-bed') {
+      drawRoundedRect(ctx, obs.x, obs.y + 6, obs.width, obs.height, 12);
+      ctx.fillStyle = '#5c4634';
+      ctx.fill();
+      drawRoundedRect(ctx, obs.x, obs.y, obs.width, obs.height, 12);
+      ctx.fillStyle = obs.style.base;
+      ctx.fill();
+      ctx.strokeStyle = obs.style.border;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      drawRoundedRect(ctx, obs.x + 6, obs.y + 6, obs.width - 12, 16, 5);
+      ctx.fillStyle = '#7c5f47';
+      ctx.fill();
+
+      drawRoundedRect(ctx, obs.x + 10, obs.y + 42, obs.width - 20, obs.height - 52, 8);
+      ctx.fillStyle = obs.style.blanket;
+      ctx.fill();
+
+      ctx.fillStyle = obs.style.pillow;
+      ctx.fillRect(obs.x + 10, obs.y + 42, obs.width - 20, 14);
+      drawRoundedRect(ctx, obs.x + 22, obs.y + 22, 74, 28, 8);
+      drawRoundedRect(ctx, obs.x + obs.width - 96, obs.y + 22, 74, 28, 8);
+      ctx.fill();
+    } else if (obs.id === 'bedroom-nightstand' || obs.id === 'bedroom-dresser') {
+      drawRoundedRect(ctx, obs.x, obs.y + 6, obs.width, obs.height, 10);
+      ctx.fillStyle = '#6e4e32';
+      ctx.fill();
+      drawRoundedRect(ctx, obs.x, obs.y, obs.width, obs.height, 10);
+      ctx.fillStyle = obs.style.base;
+      ctx.fill();
+      ctx.strokeStyle = obs.style.border;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      drawRoundedRect(ctx, obs.x + 6, obs.y + 6, obs.width - 12, obs.height - 12, 6);
+      ctx.fillStyle = obs.style.top;
+      ctx.fill();
+
+      if (obs.id === 'bedroom-nightstand') {
+        ctx.beginPath();
+        ctx.arc(obs.x + obs.width * 0.5, obs.y + obs.height * 0.5, 13, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff3d6';
+        ctx.fill();
+        ctx.strokeStyle = '#d4b483';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        drawRoundedRect(ctx, obs.x + 20, obs.y + 18, 42, 30, 5);
+        ctx.fillStyle = '#d98a7c';
+        ctx.fill();
+        drawRoundedRect(ctx, obs.x + 76, obs.y + 22, 46, 32, 5);
+        ctx.fillStyle = '#7ea3b8';
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -702,7 +1326,8 @@ function drawKnockables(ctx, knockables) {
 
       ctx.beginPath();
       ctx.arc(0, 0, item.radius * 0.68, 0, Math.PI * 2);
-      ctx.fillStyle = item.tipped ? '#b5d6e8' : '#65b7e6';
+      const isMilk = item.kind === 'milk';
+      ctx.fillStyle = isMilk ? '#fffaf0' : item.tipped ? '#b5d6e8' : '#65b7e6';
       ctx.fill();
 
       if (!item.tipped) {
@@ -853,6 +1478,35 @@ function drawMesses(ctx, messes) {
         ctx.arc(cx, cy, 1.2, 0, Math.PI * 2);
         ctx.fill();
       }
+    } else if (mess.kind === 'milk') {
+      // Spilled milk splat on kitchen tiles (+1 pt)
+      ctx.fillStyle = '#fffaf0';
+      ctx.strokeStyle = 'rgba(180, 195, 205, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 11, 8, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(9, -6, 3.2, 0, Math.PI * 2);
+      ctx.arc(-8, 6, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (mess.kind === 'sock') {
+      // Cozy striped bedroom sock (+1 pt)
+      ctx.save();
+      ctx.rotate(-0.35);
+      ctx.fillStyle = '#e58f8f';
+      ctx.strokeStyle = '#994f4f';
+      ctx.lineWidth = 1.4;
+      drawRoundedRect(ctx, -6, -9, 9, 13, 4);
+      ctx.fill();
+      ctx.stroke();
+      drawRoundedRect(ctx, -4, 1, 13, 7, 3.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff6e8';
+      ctx.fillRect(-5, -6, 7, 2.5);
+      ctx.restore();
     } else if (mess.kind === 'pawprint') {
       // Crisp 4-toe muddy/dusty cat paw print
       const tilt = ((mess.id % 5) - 2) * 0.24;
@@ -1362,11 +2016,16 @@ function drawRobotVacuum25D(ctx, cat, time, speed) {
   const sideColor = isDark ? '#1d2026' : '#b7c1c9';
   const topColor = cat.appearance.vacuumBody;
 
-  // Floor contact shadow
-  ctx.beginPath();
-  ctx.ellipse(0, thickness + 2, r + 2, ry + 1, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(20, 14, 10, 0.28)';
-  ctx.fill();
+  // Soft pre-rendered floor drop shadow
+  const shadowImg = getVacuumShadowCanvas();
+  const shadowScale = r / 24;
+  ctx.drawImage(
+    shadowImg,
+    -36 * shadowScale,
+    thickness + 3 - 30 * shadowScale,
+    72 * shadowScale,
+    60 * shadowScale
+  );
 
   // Spinning front side-brushes sticking out from under the vacuum
   const brushSpin = time * (5.5 + speed * 0.03);
@@ -1517,17 +2176,79 @@ function drawVacuums(ctx, vacuums, time) {
 
     drawRobotVacuum25D(ctx, cat, time, speed);
 
+    // Cardboard Box shield aura when buffed
+    if ((cat.boxBuffTimer || 0) > 0) {
+      const pulse = 1 + Math.sin(time * 12) * 0.06;
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, 2, (cat.radius + 9) * pulse, (cat.radius + 9) * 0.82 * pulse, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.88)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 209, 102, 0.14)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Bedroom charging cable tangle indicator
+    if ((cat.tangleTimer || 0) > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, 3, cat.radius + 6, (cat.radius + 6) * 0.82, 0, 0, Math.PI * 2);
+      ctx.setLineDash([6, 4]);
+      ctx.lineDashOffset = -time * 28;
+      ctx.strokeStyle = '#9bb7d4';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Cat perched upright on top of the 2.5D vacuum
+    const vs = getCatVisualState(cat.id);
     const isBegging = cat.id === 'p1' && cat.begTimer > 0;
-    const facing = Math.cos(cat.angle) < -0.15 ? -1 : 1;
+    const facing = vs.targetFacing;
     const rideBob = Math.sin(time * (speed > 25 ? 10 : 3.5)) * (speed > 25 ? 1.2 : 0.45);
-    const lean = Math.max(-0.1, Math.min(0.1, (cat.vx || 0) / 2600));
+    const wobbleTilt =
+      vs.wobbleTimer > 0 ? Math.sin(vs.wobblePhase) * 0.16 * (vs.wobbleTimer / 0.42) : 0;
+    const earTwitchTilt = vs.earTwitchTimer < 0 ? 0.05 : 0;
+    const lean = vs.smoothLean + wobbleTilt + earTwitchTilt;
+
+    const customImg = assets.getCatImage(cat.id, vs.currentPose);
+    const prevImg = vs.poseBlend < 1 ? assets.getCatImage(cat.id, vs.prevPose) : null;
 
     ctx.save();
     ctx.translate(0, -10 + rideBob);
     ctx.rotate(lean);
-    drawCatBody(ctx, cat, isBegging, time, facing);
+    if (customImg) {
+      drawCatSprite(ctx, cat, customImg, {
+        facing: vs.smoothFacing,
+        speed,
+        reaction: vs.reaction,
+        isBegging,
+        time,
+        wobbleTimer: vs.wobbleTimer,
+        wobblePhase: vs.wobblePhase,
+        currentPose: vs.currentPose,
+        prevPose: vs.prevPose,
+        prevImageEntry: prevImg,
+        poseBlend: vs.poseBlend,
+        transitionBounce: vs.transitionBounce,
+        happyHopTimer: vs.happyHopTimer,
+      });
+    } else {
+      drawCatBody(ctx, cat, isBegging, time, facing);
+    }
     ctx.restore();
+
+    if (vs.reaction !== 'none' && vs.reactionTimer > 0) {
+      const popFrac = Math.min(1, vs.reactionTimer / 0.2);
+      ctx.save();
+      ctx.globalAlpha = popFrac;
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(vs.reaction === 'happy' ? '✨' : '❗', -18 * facing, -46);
+      ctx.restore();
+    }
 
     if (isBegging) {
       ctx.fillStyle = 'rgba(255, 250, 242, 0.96)';
@@ -1620,40 +2341,220 @@ function drawCountdownBanner(ctx, countdownTimer) {
   ctx.restore();
 }
 
+function drawBoxEvent(ctx, box, time) {
+  if (!box || !box.active) return;
+  const bob = Math.sin(time * 4.2) * 1.5;
+  const fade = box.lifeTimer < 1.5 ? Math.max(0.25, box.lifeTimer / 1.5) : 1;
+
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.translate(box.x, box.y + bob);
+
+  // Soft floor shadow
+  ctx.beginPath();
+  ctx.ellipse(0, 14 - bob, 20, 9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(20, 14, 10, 0.28)';
+  ctx.fill();
+
+  // Cardboard box front face (2.5D)
+  ctx.fillStyle = '#b98956';
+  ctx.strokeStyle = '#754e27';
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, -16, -4, 32, 18, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Box top deck
+  ctx.fillStyle = '#d4a36e';
+  drawRoundedRect(ctx, -17, -14, 34, 14, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Packing tape strip & flap seam
+  ctx.fillStyle = '#e9d3b0';
+  ctx.fillRect(-3, -14, 6, 14);
+  ctx.beginPath();
+  ctx.moveTo(-17, -7);
+  ctx.lineTo(17, -7);
+  ctx.strokeStyle = 'rgba(117, 78, 39, 0.45)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Glowing power-up rim
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 23, 15, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 209, 102, 0.65)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawToyBall(ctx, ball) {
+  if (!ball) return;
+  const r = ball.radius;
+
+  ctx.save();
+  ctx.translate(ball.x, ball.y);
+
+  // Floor shadow
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.72, r * 0.95, r * 0.48, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(20, 14, 10, 0.26)';
+  ctx.fill();
+
+  ctx.rotate(ball.spinAngle || 0);
+
+  // Ball body
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#ff7b54';
+  ctx.fill();
+  ctx.strokeStyle = '#9c3e24';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Playful stripe band
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 1, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = '#ffd166';
+  ctx.fillRect(-r, -3.2, r * 2, 6.4);
+  ctx.restore();
+
+  // Specular highlight
+  ctx.beginPath();
+  ctx.arc(-r * 0.34, -r * 0.34, r * 0.26, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawLaserEvent(ctx, laser, time) {
+  if (!laser || !laser.active) return;
+  const pulse = 1 + Math.sin(time * 24) * 0.2;
+
+  ctx.save();
+  // Faint motion trail
+  const speed = Math.hypot(laser.vx || 0, laser.vy || 0);
+  if (speed > 20) {
+    const nx = laser.vx / speed;
+    const ny = laser.vy / speed;
+    for (let i = 1; i <= 3; i += 1) {
+      ctx.beginPath();
+      ctx.arc(laser.x - nx * i * 7, laser.y - ny * i * 7, 5.5 - i * 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 50, 65, ${0.28 / i})`;
+      ctx.fill();
+    }
+  }
+
+  // Pre-rendered outer red glow
+  const glowImg = getLaserGlowCanvas();
+  const glowSize = 36 * pulse;
+  ctx.drawImage(glowImg, laser.x - glowSize / 2, laser.y - glowSize / 2, glowSize, glowSize);
+
+  // Bright core dot
+  ctx.beginPath();
+  ctx.arc(laser.x, laser.y, 4.8, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff0f2';
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawCables(ctx, cables, time) {
+  for (const cable of cables || []) {
+    const onCooldown = cable.cooldown > 0;
+    ctx.save();
+    ctx.globalAlpha = onCooldown ? 0.42 : 1;
+
+    ctx.beginPath();
+    ctx.moveTo(cable.x1, cable.y1);
+    ctx.bezierCurveTo(
+      cable.x - 14,
+      cable.y - 16,
+      cable.x + 14,
+      cable.y + 16,
+      cable.x2,
+      cable.y2
+    );
+    ctx.strokeStyle = '#2d333b';
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.strokeStyle = '#f2f4f7';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    ctx.fillStyle = '#adb5bd';
+    ctx.fillRect(cable.x2 - 3, cable.y2 - 3, 7, 6);
+
+    if (!onCooldown) {
+      const pulse = 0.55 + Math.sin(time * 6) * 0.25;
+      ctx.beginPath();
+      ctx.arc(cable.x, cable.y, cable.radius * 0.65, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(155, 183, 212, ${pulse})`;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
 export function renderGame(ctx, state) {
   const time = performance.now() / 1000;
+  updateCatVisualStates(state, time);
   ctx.save();
   if (state.shakeTimer > 0) {
     const mag = (state.shakeIntensity || 5) * (state.shakeTimer / 0.16);
     ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
   }
-  drawFloorAndWalls(ctx);
+  const bgCanvas = getStaticBgCanvas(state);
+  ctx.drawImage(bgCanvas, 0, 0);
   drawPuddles(ctx, state.puddles || [], time);
+  drawCables(ctx, state.cables, time);
   drawFloorToys(ctx, state.toys);
-  drawCatTunnelBase(ctx);
-  drawStaticObstacles(ctx, state.obstacles);
   drawKnockables(ctx, state.knockables);
   drawMesses(ctx, state.messes);
+  drawBoxEvent(ctx, state.box, time);
+  drawToyBall(ctx, state.ball);
   drawVacuums(ctx, state.vacuums, time);
-  drawCatTunnelCanopy(ctx);
+  drawLaserEvent(ctx, state.laser, time);
+  if (state.tunnel) {
+    drawCatTunnelCanopy(ctx);
+  }
   drawParticles(ctx, state.particles);
+  drawVisualParticles(ctx);
   if (state.screen === 'playing' && state.countdownTimer > 0) {
     drawCountdownBanner(ctx, state.countdownTimer);
   }
   ctx.restore();
 }
 
-export function renderCatAvatar(canvas, catId, isBegging = false, time = 0.5, isCelebrating = false) {
+export function renderCatAvatar(
+  canvas,
+  catId,
+  isBegging = false,
+  time = 0.5,
+  isCelebrating = false,
+  isSelected = false
+) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const profile = CAT_PROFILES[catId];
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   ctx.save();
-  const bobY = isCelebrating && catId === 'p1' ? Math.abs(Math.sin(time * 5.5)) * -5 : 0;
+  const isP1Win = isCelebrating && catId === 'p1';
+  const idleBob = Math.sin(time * (isSelected ? 4.2 : 2.6) + (catId === 'p1' ? 0 : 1.5)) * (isSelected ? 2.2 : 1.0);
+  const bobY = isP1Win ? Math.abs(Math.sin(time * 5.5)) * -3.5 : idleBob;
   const purrX = isCelebrating && catId === 'p2' ? Math.sin(time * 36) * 1.4 : 0;
-  ctx.translate(canvas.width / 2 + purrX, canvas.height / 2 + 12 + bobY);
-  const scale = (canvas.width / 110) * 1.45;
+  ctx.translate(canvas.width / 2 + purrX, canvas.height * (isP1Win ? 0.74 : 0.69) + bobY);
+  const scale = (canvas.width / 134) * (isP1Win ? 1.24 : 1.38);
   ctx.scale(scale, scale);
 
   // 2.5D vacuum base preview
@@ -1666,22 +2567,49 @@ export function renderCatAvatar(canvas, catId, isBegging = false, time = 0.5, is
       appearance: profile.appearance,
     },
     time,
-    30
+    isSelected || isCelebrating ? 45 : 15
   );
 
+  const avatarPose =
+    isCelebrating && profile.id === 'p1'
+      ? 'win'
+      : isCelebrating || isSelected
+      ? 'happy'
+      : 'idle';
+  const previewImg = assets.getCatImage(profile.id, avatarPose);
   ctx.save();
   ctx.translate(0, -10);
-  drawCatBody(
-    ctx,
-    {
-      id: profile.id,
-      visualScale: profile.visualScale,
-      appearance: profile.appearance,
-    },
-    isBegging,
-    time,
-    catId === 'p2' ? -1 : 1
-  );
+  if (previewImg) {
+    drawCatSprite(
+      ctx,
+      {
+        id: profile.id,
+        visualScale: profile.visualScale,
+        appearance: profile.appearance,
+      },
+      previewImg,
+      {
+        facing: catId === 'p2' ? -1 : 1,
+        speed: isCelebrating || isSelected ? 40 : 0,
+        reaction: isCelebrating || isSelected ? 'happy' : 'none',
+        currentPose: avatarPose,
+        isBegging,
+        time,
+      }
+    );
+  } else {
+    drawCatBody(
+      ctx,
+      {
+        id: profile.id,
+        visualScale: profile.visualScale,
+        appearance: profile.appearance,
+      },
+      isBegging,
+      time,
+      catId === 'p2' ? -1 : 1
+    );
+  }
   ctx.restore();
 
   ctx.restore();

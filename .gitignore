@@ -3,6 +3,18 @@ Thumbs.db
 *.log
 *.tmp
 *.swp
+.vscode/
+.idea/
+.agents/
+.specify/
 node_modules/
 .env
 .env.*
+*.key
+*.pem
+
+# Personal cat photos and audio clips (kept local only)
+assets/images/*
+!assets/images/.gitkeep
+assets/audio/*
+!assets/audio/.gitkeep

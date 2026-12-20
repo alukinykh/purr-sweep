@@ -20,6 +20,7 @@ export function createUI(handlers) {
   const startScreen = document.getElementById('start-screen');
   const selectP1 = document.getElementById('select-p1');
   const selectP2 = document.getElementById('select-p2');
+  const roomButtons = Array.from(document.querySelectorAll('.room-btn'));
   const diffButtons = Array.from(document.querySelectorAll('.diff-btn'));
   const btnMode1P = document.getElementById('btn-mode-1p');
   const btnCreateOnline = document.getElementById('btn-create-online');
@@ -155,13 +156,30 @@ export function createUI(handlers) {
     btnTouchDash.addEventListener('touchcancel', endDash);
   }
 
-  // Render cat avatars (Пухля in his signature 2-paw begging pose!)
-  renderCatAvatar(document.getElementById('avatar-p1'), 'p1', true);
-  renderCatAvatar(document.getElementById('avatar-p2'), 'p2', false);
-  renderCatAvatar(endAvatarP1, 'p1', true);
-  renderCatAvatar(endAvatarP2, 'p2', false);
+  const startAvatarP1 = document.getElementById('avatar-p1');
+  const startAvatarP2 = document.getElementById('avatar-p2');
 
+  let startAnimId = null;
   let endAnimId = null;
+
+  function stopStartAnimation() {
+    if (startAnimId !== null) {
+      cancelAnimationFrame(startAnimId);
+      startAnimId = null;
+    }
+  }
+
+  function startStartAnimation() {
+    if (startAnimId !== null) return;
+    const animateStart = () => {
+      const t = performance.now() / 1000;
+      renderCatAvatar(startAvatarP1, 'p1', selectedCatId === 'p1', t, false, selectedCatId === 'p1');
+      renderCatAvatar(startAvatarP2, 'p2', false, t, false, selectedCatId === 'p2');
+      startAnimId = requestAnimationFrame(animateStart);
+    };
+    startAnimId = requestAnimationFrame(animateStart);
+  }
+
   function stopEndAnimation() {
     if (endAnimId !== null) {
       cancelAnimationFrame(endAnimId);
@@ -170,8 +188,17 @@ export function createUI(handlers) {
   }
 
   let selectedCatId = 'p1';
+  let selectedRoomId = 'living';
   let selectedDifficulty = 'normal';
   let currentShareUrl = '';
+
+  function setSelectedRoom(roomId) {
+    selectedRoomId = ['living', 'kitchen', 'bedroom'].includes(roomId) ? roomId : 'living';
+    roomButtons.forEach((b) => b.classList.toggle('active', b.dataset.room === selectedRoomId));
+  }
+
+  // Begin live start-screen cat preview loop so custom illustrations render as soon as loaded
+  startStartAnimation();
 
   function setSelectedCat(catId) {
     selectedCatId = catId;
@@ -190,8 +217,10 @@ export function createUI(handlers) {
       const info = await res.json();
       if (info.exists && !info.full && info.guestCat) {
         setSelectedCat(info.guestCat);
+        if (info.arenaId) setSelectedRoom(info.arenaId);
         const guestName = info.guestCat === 'p1' ? 'Пухля' : 'Тесла';
-        onlineError.textContent = `Room ${code} ready — you will play as ${guestName}!`;
+        const roomLabel = info.arenaId === 'kitchen' ? 'Kitchen' : info.arenaId === 'bedroom' ? 'Bedroom' : 'Living Room';
+        onlineError.textContent = `Room ${code} (${roomLabel}) ready — you will play as ${guestName}!`;
         onlineError.style.color = '#7be3d8';
         onlineError.classList.remove('hidden');
       }
@@ -199,6 +228,12 @@ export function createUI(handlers) {
       // Ignore transient room preview errors.
     }
   }
+
+  roomButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setSelectedRoom(btn.dataset.room || 'living');
+    });
+  });
 
   diffButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -210,8 +245,8 @@ export function createUI(handlers) {
   selectP1.addEventListener('click', () => setSelectedCat('p1'));
   selectP2.addEventListener('click', () => setSelectedCat('p2'));
 
-  btnMode1P.addEventListener('click', () => handlers.onStartBot(selectedCatId, selectedDifficulty));
-  btnCreateOnline.addEventListener('click', () => handlers.onCreateOnline(selectedCatId));
+  btnMode1P.addEventListener('click', () => handlers.onStartBot(selectedCatId, selectedDifficulty, selectedRoomId));
+  btnCreateOnline.addEventListener('click', () => handlers.onCreateOnline(selectedCatId, selectedRoomId));
   btnJoinOnline.addEventListener('click', () => {
     handlers.onJoinOnline(inputRoomCode.value);
   });
@@ -295,6 +330,7 @@ export function createUI(handlers) {
   return {
     showStartScreen(errorMessage = '') {
       stopEndAnimation();
+      startStartAnimation();
       isCurrentlyPlaying = false;
       clearJoystick();
       resetTouchInput();
@@ -347,6 +383,7 @@ export function createUI(handlers) {
     },
 
     showPlaying(mode, onlineRole = null, hostCat = 'p1', botDifficulty = 'normal') {
+      stopStartAnimation();
       stopEndAnimation();
       isCurrentlyPlaying = true;
       syncTouchControlsVisibility();
