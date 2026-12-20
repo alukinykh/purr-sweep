@@ -20,7 +20,7 @@
       </div>
 
       <div class="timer-pill">
-        <span class="timer-label">TIME</span>
+        <span class="timer-label" data-i18n="hud.time">TIME</span>
         <span id="hud-timer" class="timer-value">60</span>
       </div>
 
@@ -46,9 +46,13 @@
       <!-- Start Screen Overlay -->
       <section id="start-screen" class="overlay">
         <div class="modal-card start-card">
-          <div class="badge">60-SECOND LIVING ROOM SHOWDOWN</div>
-          <h1 class="game-title">Purr &amp; Sweep</h1>
-          <p class="story-text">
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button class="lang-btn" data-lang="ru" type="button">🇷🇺 Русский</button>
+            <button class="lang-btn active" data-lang="en" type="button">🇬🇧 English</button>
+          </div>
+          <div class="badge" data-i18n="start.badge">60-SECOND LIVING ROOM SHOWDOWN</div>
+          <h1 class="game-title" data-i18n="start.title">Purr &amp; Sweep</h1>
+          <p class="story-text" data-i18n-html="start.story">
             <strong>Пухля</strong> (5 kg) is standing on two paws begging for treats, and <strong>Тесла</strong> (3 kg) is ready to zoom!
             Ride your robot vacuums, dodge the furniture, and clean the most messes in 60 seconds to win double treats!
           </p>
@@ -58,9 +62,9 @@
               <canvas id="avatar-p1" width="128" height="128"></canvas>
               <div class="cat-preview-info">
                 <h3>Пухля</h3>
-                <p>5 kg • Ginger-Cream Munchkin</p>
-                <span class="quirk-tag">🐾 2-Paw Begging Pro</span>
-                <span class="select-pill">PLAY AS ПУХЛЯ</span>
+                <p data-i18n="cat.p1.desc">5 kg • Ginger-Cream Munchkin</p>
+                <span class="quirk-tag" data-i18n="cat.p1.quirk">🐾 2-Paw Begging Pro</span>
+                <span class="select-pill" data-i18n="cat.p1.select">PLAY AS ПУХЛЯ</span>
               </div>
             </button>
 
@@ -70,34 +74,34 @@
               <canvas id="avatar-p2" width="128" height="128"></canvas>
               <div class="cat-preview-info">
                 <h3>Тесла</h3>
-                <p>3 kg • Calico Munchkin</p>
-                <span class="quirk-tag">⚡ Nimble Zoomer</span>
-                <span class="select-pill">PLAY AS ТЕСЛА</span>
+                <p data-i18n="cat.p2.desc">3 kg • Calico Munchkin</p>
+                <span class="quirk-tag" data-i18n="cat.p2.quirk">⚡ Nimble Zoomer</span>
+                <span class="select-pill" data-i18n="cat.p2.select">PLAY AS ТЕСЛА</span>
               </div>
             </button>
           </div>
 
           <div class="difficulty-row room-row" role="group" aria-label="Room arena">
-            <span class="difficulty-label">Room:</span>
+            <span class="difficulty-label" data-i18n="room.label">Room:</span>
             <div class="difficulty-pills">
-              <button class="room-btn active" data-room="living" type="button">🛋️ Living Room</button>
-              <button class="room-btn" data-room="kitchen" type="button">🍳 Kitchen</button>
-              <button class="room-btn" data-room="bedroom" type="button">🛏️ Bedroom</button>
+              <button class="room-btn active" data-room="living" data-i18n="room.living" type="button">🛋️ Living Room</button>
+              <button class="room-btn" data-room="kitchen" data-i18n="room.kitchen" type="button">🍳 Kitchen</button>
+              <button class="room-btn" data-room="bedroom" data-i18n="room.bedroom" type="button">🛏️ Bedroom</button>
             </div>
           </div>
 
           <div class="difficulty-row" role="group" aria-label="Bot difficulty">
-            <span class="difficulty-label">Bot Difficulty:</span>
+            <span class="difficulty-label" data-i18n="diff.label">Bot Difficulty:</span>
             <div class="difficulty-pills">
-              <button class="diff-btn" data-diff="easy" type="button">Easy</button>
-              <button class="diff-btn active" data-diff="normal" type="button">Normal</button>
-              <button class="diff-btn" data-diff="hard" type="button">Hard</button>
+              <button class="diff-btn" data-diff="easy" data-i18n="diff.easy" type="button">Easy</button>
+              <button class="diff-btn active" data-diff="normal" data-i18n="diff.normal" type="button">Normal</button>
+              <button class="diff-btn" data-diff="hard" data-i18n="diff.hard" type="button">Hard</button>
             </div>
           </div>
 
           <div class="mode-buttons">
-            <button id="btn-mode-1p" class="btn btn-primary" type="button">1P vs Bot</button>
-            <button id="btn-create-online" class="btn btn-secondary" type="button">Create Online</button>
+            <button id="btn-mode-1p" class="btn btn-primary" data-i18n="mode.1p" type="button">1P vs Bot</button>
+            <button id="btn-create-online" class="btn btn-secondary" data-i18n="mode.create" type="button">Create Online</button>
           </div>
 
           <div class="join-row">
@@ -107,26 +111,27 @@
               type="text"
               maxlength="6"
               placeholder="Room code (e.g. K7M2)"
+              data-i18n-placeholder="mode.codePlaceholder"
               aria-label="Room code"
             >
-            <button id="btn-join-online" class="btn btn-ghost" type="button">Join Online</button>
+            <button id="btn-join-online" class="btn btn-ghost" data-i18n="mode.join" type="button">Join Online</button>
           </div>
 
           <div id="online-lobby" class="online-lobby hidden">
             <div class="lobby-code-row">
-              <span>Room Code:</span>
+              <span data-i18n="lobby.code">Room Code:</span>
               <strong id="lobby-room-code" class="room-code-badge">----</strong>
-              <button id="btn-copy-link" class="btn btn-small" type="button">Copy Link</button>
+              <button id="btn-copy-link" class="btn btn-small" data-i18n="lobby.copy" type="button">Copy Link</button>
             </div>
             <p id="lobby-status" class="lobby-status">Waiting for Тесла to join...</p>
-            <button id="btn-cancel-lobby" class="btn btn-ghost btn-small" type="button">Cancel</button>
+            <button id="btn-cancel-lobby" class="btn btn-ghost btn-small" data-i18n="lobby.cancel" type="button">Cancel</button>
           </div>
 
           <p id="online-error" class="online-error hidden"></p>
 
           <div class="controls-legend">
-            <div><strong>Move:</strong> <kbd>WASD</kbd> or <kbd>Arrow Keys</kbd> • <strong>Turbo Dash:</strong> <kbd>Space</kbd> / <kbd>Shift</kbd></div>
-            <div><strong>2P Online:</strong> Host picks cat • Guest gets the other cat</div>
+            <div data-i18n-html="controls.move"><strong>Move:</strong> <kbd>WASD</kbd> or <kbd>Arrow Keys</kbd> • <strong>Turbo Dash:</strong> <kbd>Space</kbd> / <kbd>Shift</kbd></div>
+            <div data-i18n-html="controls.online"><strong>2P Online:</strong> Host picks cat • Guest gets the other cat</div>
           </div>
         </div>
       </section>
@@ -134,13 +139,13 @@
       <!-- Pause Overlay -->
       <section id="pause-screen" class="overlay hidden">
         <div class="modal-card pause-card">
-          <div class="badge">GAME PAUSED</div>
-          <h2 class="end-title">Paused</h2>
-          <p id="pause-subtitle" class="end-subtitle">Take a breather — treats are waiting!</p>
+          <div class="badge" data-i18n="pause.badge">GAME PAUSED</div>
+          <h2 class="end-title" data-i18n="pause.title">Paused</h2>
+          <p id="pause-subtitle" class="end-subtitle" data-i18n="pause.subtitle">Take a breather — treats are waiting!</p>
           <div class="mode-buttons">
-            <button id="btn-resume" class="btn btn-primary" type="button">Resume</button>
-            <button id="btn-restart" class="btn btn-secondary" type="button">Restart</button>
-            <button id="btn-exit-menu" class="btn btn-ghost" type="button">Exit to Menu</button>
+            <button id="btn-resume" class="btn btn-primary" data-i18n="pause.resume" type="button">Resume</button>
+            <button id="btn-restart" class="btn btn-secondary" data-i18n="pause.restart" type="button">Restart</button>
+            <button id="btn-exit-menu" class="btn btn-ghost" data-i18n="pause.exit" type="button">Exit to Menu</button>
           </div>
         </div>
       </section>
@@ -148,7 +153,7 @@
       <!-- End-of-Round Overlay -->
       <section id="end-screen" class="overlay hidden">
         <div class="modal-card end-card">
-          <div class="badge">TIME'S UP!</div>
+          <div class="badge" data-i18n="end.badge">TIME'S UP!</div>
           <h2 id="end-winner" class="end-title">Пухля Wins!</h2>
           <p id="end-subtitle" class="end-subtitle">Double treats earned!</p>
 
@@ -166,8 +171,8 @@
           </div>
 
           <div class="mode-buttons">
-            <button id="btn-play-again" class="btn btn-primary" type="button">Play Again</button>
-            <button id="btn-change-mode" class="btn btn-ghost" type="button">Change Mode</button>
+            <button id="btn-play-again" class="btn btn-primary" data-i18n="end.playAgain" type="button">Play Again</button>
+            <button id="btn-change-mode" class="btn btn-ghost" data-i18n="end.changeMode" type="button">Change Mode</button>
           </div>
         </div>
       </section>
@@ -180,7 +185,7 @@
       </div>
       <button id="btn-touch-dash" class="touch-dash-btn" type="button" aria-label="Turbo Dash">
         <span class="dash-icon">⚡</span>
-        <span class="dash-label">DASH</span>
+        <span class="dash-label" data-i18n="touch.dash">DASH</span>
       </button>
     </div>
   </div>

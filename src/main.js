@@ -11,6 +11,7 @@ import { getBotInput } from './ai.js';
 import { renderGame } from './renderer.js';
 import { audio } from './audio.js';
 import { assets } from './assets.js';
+import { t } from './i18n.js';
 import { createUI } from './ui.js';
 import { OnlineClient } from './network.js';
 
@@ -197,19 +198,19 @@ function applySnapshot(snapshot) {
       spawnParticles(state, ev.x, ev.y, ev.color, 7, null);
       audio.playDash();
     } else if (ev.kind === 'golden_drop') {
-      spawnParticles(state, ev.x, ev.y, '#ffd166', 14, 'GOLDEN FISH +5!');
+      spawnParticles(state, ev.x, ev.y, '#ffd166', 14, t('callout.golden'));
       audio.playGoldenDrop();
     } else if (ev.kind === 'laser_catch') {
-      spawnParticles(state, ev.x, ev.y, '#ff4d5a', 14, 'LASER +3!');
+      spawnParticles(state, ev.x, ev.y, '#ff4d5a', 14, t('callout.laser'));
       audio.playLaserCatch();
     } else if (ev.kind === 'box_claim') {
-      spawnParticles(state, ev.x, ev.y, '#ffd166', 12, 'BOX SHIELD!');
+      spawnParticles(state, ev.x, ev.y, '#ffd166', 12, t('callout.box'));
       audio.playBoxClaim();
     } else if (ev.kind === 'ball_hit') {
-      spawnParticles(state, ev.x, ev.y, '#ff9f68', 7, 'BOING!');
+      spawnParticles(state, ev.x, ev.y, '#ff9f68', 7, t('callout.boing'));
       audio.playBallKick();
     } else if (ev.kind === 'tangle') {
-      spawnParticles(state, ev.x, ev.y, '#9bb7d4', 10, 'TANGLED!');
+      spawnParticles(state, ev.x, ev.y, '#9bb7d4', 10, t('callout.tangle'));
       audio.playTangle();
     }
   }

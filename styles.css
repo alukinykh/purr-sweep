@@ -352,6 +352,32 @@ input {
   color: var(--accent-gold);
 }
 
+.lang-switch {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.lang-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.14s ease;
+}
+
+.lang-btn.active {
+  background: var(--accent-gold);
+  color: #1f1712;
+  border-color: transparent;
+}
+
 .difficulty-row {
   display: flex;
   align-items: center;

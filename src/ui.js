@@ -1,5 +1,6 @@
 import { renderCatAvatar } from './renderer.js';
 import { resetTouchInput, setTouchDash, setTouchInput } from './physics.js';
+import { getLang, setLang, t } from './i18n.js';
 
 export function createUI(handlers) {
   const hud = document.getElementById('hud');
@@ -20,6 +21,7 @@ export function createUI(handlers) {
   const startScreen = document.getElementById('start-screen');
   const selectP1 = document.getElementById('select-p1');
   const selectP2 = document.getElementById('select-p2');
+  const langButtons = Array.from(document.querySelectorAll('.lang-btn'));
   const roomButtons = Array.from(document.querySelectorAll('.room-btn'));
   const diffButtons = Array.from(document.querySelectorAll('.diff-btn'));
   const btnMode1P = document.getElementById('btn-mode-1p');
@@ -192,6 +194,31 @@ export function createUI(handlers) {
   let selectedDifficulty = 'normal';
   let currentShareUrl = '';
 
+  function applyTranslations() {
+    const lang = getLang();
+    document.documentElement.lang = lang;
+    document.title = t('page.title');
+    langButtons.forEach((b) => b.classList.toggle('active', b.dataset.lang === lang));
+
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+      el.innerHTML = t(el.dataset.i18nHtml);
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+      el.placeholder = t(el.dataset.i18nPlaceholder);
+    });
+  }
+
+  langButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setLang(btn.dataset.lang || 'en');
+      applyTranslations();
+    });
+  });
+  applyTranslations();
+
   function setSelectedRoom(roomId) {
     selectedRoomId = ['living', 'kitchen', 'bedroom'].includes(roomId) ? roomId : 'living';
     roomButtons.forEach((b) => b.classList.toggle('active', b.dataset.room === selectedRoomId));
@@ -219,8 +246,8 @@ export function createUI(handlers) {
         setSelectedCat(info.guestCat);
         if (info.arenaId) setSelectedRoom(info.arenaId);
         const guestName = info.guestCat === 'p1' ? 'Пухля' : 'Тесла';
-        const roomLabel = info.arenaId === 'kitchen' ? 'Kitchen' : info.arenaId === 'bedroom' ? 'Bedroom' : 'Living Room';
-        onlineError.textContent = `Room ${code} (${roomLabel}) ready — you will play as ${guestName}!`;
+        const roomLabel = t(`room.name.${info.arenaId || 'living'}`);
+        onlineError.textContent = t('lobby.ready', { code, room: roomLabel, guest: guestName });
         onlineError.style.color = '#7be3d8';
         onlineError.classList.remove('hidden');
       }
@@ -247,9 +274,16 @@ export function createUI(handlers) {
 
   btnMode1P.addEventListener('click', () => handlers.onStartBot(selectedCatId, selectedDifficulty, selectedRoomId));
   btnCreateOnline.addEventListener('click', () => handlers.onCreateOnline(selectedCatId, selectedRoomId));
-  btnJoinOnline.addEventListener('click', () => {
+  async function onJoinOnlineClick() {
+    if (!inputRoomCode.value.trim()) {
+      onlineError.style.color = '#ff7b7b';
+      onlineError.textContent = t('error.enterCode');
+      onlineError.classList.remove('hidden');
+      return;
+    }
     handlers.onJoinOnline(inputRoomCode.value);
-  });
+  }
+  btnJoinOnline.addEventListener('click', onJoinOnlineClick);
   inputRoomCode.addEventListener('input', () => {
     if (inputRoomCode.value.trim().length === 4) {
       inspectRoomAndSyncCat(inputRoomCode.value);
@@ -285,9 +319,9 @@ export function createUI(handlers) {
     try {
       const ok = await copyToClipboard(shareUrl);
       if (ok) {
-        btnCopyLink.textContent = 'Copied!';
+        btnCopyLink.textContent = t('lobby.copied');
         setTimeout(() => {
-          btnCopyLink.textContent = 'Copy Link';
+          btnCopyLink.textContent = t('lobby.copy');
         }, 1500);
         return;
       }
@@ -348,12 +382,12 @@ export function createUI(handlers) {
       }
     },
 
-    showPauseScreen(subtitle = 'Take a breather — treats are waiting!') {
+    showPauseScreen(subtitle = t('pause.subtitle')) {
       isCurrentlyPlaying = false;
       clearJoystick();
       resetTouchInput();
       syncTouchControlsVisibility();
-      pauseSubtitle.textContent = subtitle;
+      pauseSubtitle.textContent = subtitle === 'Paused by opponent.' ? t('pause.opponent') : subtitle;
       pauseScreen.classList.remove('hidden');
     },
 
@@ -372,7 +406,7 @@ export function createUI(handlers) {
         currentShareUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
       }
       const guestName = hostCat === 'p1' ? 'Тесла' : 'Пухля';
-      lobbyStatus.textContent = `Waiting for ${guestName} — ${currentShareUrl}`;
+      lobbyStatus.textContent = t('lobby.waiting', { guest: guestName, url: currentShareUrl });
       onlineLobby.classList.remove('hidden');
     },
 
@@ -397,12 +431,12 @@ export function createUI(handlers) {
       if (mode === 'online') {
         const guestCat = hostCat === 'p1' ? 'p2' : 'p1';
         const myCat = onlineRole === 'guest' ? guestCat : hostCat;
-        hudP1Tag.textContent = myCat === 'p1' ? 'YOU' : 'ONLINE';
-        hudP2Tag.textContent = myCat === 'p2' ? 'YOU' : 'ONLINE';
+        hudP1Tag.textContent = myCat === 'p1' ? t('hud.you') : t('hud.online');
+        hudP2Tag.textContent = myCat === 'p2' ? t('hud.you') : t('hud.online');
       } else {
-        const botTag = `BOT · ${String(botDifficulty || 'normal').toUpperCase()}`;
-        hudP1Tag.textContent = hostCat === 'p1' ? 'YOU' : botTag;
-        hudP2Tag.textContent = hostCat === 'p2' ? 'YOU' : botTag;
+        const botTag = t('hud.bot', { diff: botDifficulty || 'normal' });
+        hudP1Tag.textContent = hostCat === 'p1' ? t('hud.you') : botTag;
+        hudP2Tag.textContent = hostCat === 'p2' ? t('hud.you') : botTag;
       }
     },
 
@@ -440,14 +474,14 @@ export function createUI(handlers) {
       const p2Won = p2.score > p1.score;
 
       if (p1Won) {
-        endWinner.textContent = `${p1.name} Wins!`;
-        endSubtitle.textContent = 'Пухля stood up on two paws for double treats!';
+        endWinner.textContent = t('end.p1Win');
+        endSubtitle.textContent = t('end.p1Sub');
       } else if (p2Won) {
-        endWinner.textContent = `${p2.name} Wins!`;
-        endSubtitle.textContent = 'Purrr~ Тесла zoomed to victory for double treats!';
+        endWinner.textContent = t('end.p2Win');
+        endSubtitle.textContent = t('end.p2Sub');
       } else {
-        endWinner.textContent = "It's a Tie!";
-        endSubtitle.textContent = 'Both Munchkins share the treat jar!';
+        endWinner.textContent = t('end.tie');
+        endSubtitle.textContent = t('end.tieSub');
       }
 
       endScreen.classList.remove('hidden');

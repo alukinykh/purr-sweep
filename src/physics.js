@@ -15,6 +15,7 @@ import {
   spawnParticles,
 } from './entities.js';
 import { audio } from './audio.js';
+import { t } from './i18n.js';
 
 const pressedKeys = new Set();
 const touchInput = { ix: 0, iy: 0, dash: false };
@@ -384,11 +385,11 @@ function resolveKnockables(cat, state) {
       }
 
       let particleColor = '#74bf78';
-      let labelText = 'CRASH!';
+      let labelText = t('callout.crash');
       if (obj.kind === 'water' || obj.kind === 'milk') {
         const isMilk = obj.kind === 'milk';
         particleColor = isMilk ? '#fff9ef' : '#7be3d8';
-        labelText = isMilk ? 'MILK SPILL!' : 'SPLASH!';
+        labelText = isMilk ? t('callout.milk') : t('callout.splash');
         state.puddles.push({
           kind: isMilk ? 'milk' : 'water',
           x: Math.max(ARENA.wallPadding + 48, Math.min(ARENA.width - ARENA.wallPadding - 48, obj.x - nx * 24)),
@@ -399,7 +400,7 @@ function resolveKnockables(cat, state) {
         });
       } else if (obj.kind === 'feeder') {
         particleColor = '#d6904c';
-        labelText = 'KIBBLE!';
+        labelText = t('callout.kibble');
       }
 
       spawnParticles(state, obj.x, obj.y, particleColor, 12, labelText);
@@ -477,7 +478,7 @@ function resolveVacuumPairCollision(v1, v2, state) {
 
       const hitX = (v1.x + v2.x) * 0.5;
       const hitY = (v1.y + v2.y) * 0.5;
-      spawnParticles(state, hitX, hitY, '#fff3d6', 8, 'BONK!');
+      spawnParticles(state, hitX, hitY, '#fff3d6', 8, t('callout.bonk'));
       state.shakeTimer = 0.14;
       state.shakeIntensity = 5;
       state.pendingEvents?.push({
@@ -486,7 +487,7 @@ function resolveVacuumPairCollision(v1, v2, state) {
         y: hitY,
         color: '#fff3d6',
         count: 8,
-        text: 'BONK!',
+        text: t('callout.bonk'),
         shake: 5,
       });
     }
@@ -751,7 +752,7 @@ function stepLaserEvent(state, dt) {
     if (cdx * cdx + cdy * cdy <= catchR * catchR) {
       cat.score += LASER_EVENT.points;
       laser.active = false;
-      spawnParticles(state, laser.x, laser.y, '#ff4d5a', 14, 'LASER +3!');
+      spawnParticles(state, laser.x, laser.y, '#ff4d5a', 14, t('callout.laser'));
       audio.playLaserCatch();
       state.pendingEvents?.push({
         kind: 'laser_catch',
@@ -797,7 +798,7 @@ function stepBoxEvent(state, dt) {
     if (dx * dx + dy * dy <= claimR * claimR) {
       box.active = false;
       cat.boxBuffTimer = BOX_EVENT.buffDuration;
-      spawnParticles(state, box.x, box.y, '#ffd166', 12, 'BOX SHIELD!');
+      spawnParticles(state, box.x, box.y, '#ffd166', 12, t('callout.box'));
       audio.playBoxClaim();
       state.pendingEvents?.push({
         kind: 'box_claim',
@@ -886,7 +887,7 @@ function stepToyBall(state, dt) {
       ball.vy *= -0.55;
       ball.hitCooldown = TOY_BALL.hitCooldown;
       ball.lastKickerId = null;
-      spawnParticles(state, cat.x, cat.y, '#ff9f68', 7, 'BOING!');
+      spawnParticles(state, cat.x, cat.y, '#ff9f68', 7, t('callout.boing'));
       audio.playBallKick();
       state.pendingEvents?.push({
         kind: 'ball_hit',
@@ -929,7 +930,7 @@ function stepBedroomCables(state, dt) {
         cable.cooldown = cable.cooldownDuration || 4.5;
         cat.vx *= 0.45;
         cat.vy *= 0.45;
-        spawnParticles(state, cat.x, cat.y, '#9bb7d4', 10, 'TANGLED!');
+        spawnParticles(state, cat.x, cat.y, '#9bb7d4', 10, t('callout.tangle'));
         audio.playTangle();
         state.pendingEvents?.push({
           kind: 'tangle',
@@ -969,7 +970,7 @@ export function stepWorld(state, dt, getBotInput, getRemoteInput = null) {
         ignoreCap: true,
       });
       if (fish) {
-        spawnParticles(state, fish.x, fish.y, '#ffd166', 14, 'GOLDEN FISH +5!');
+        spawnParticles(state, fish.x, fish.y, '#ffd166', 14, t('callout.golden'));
         audio.playGoldenDrop();
         state.pendingEvents?.push({
           kind: 'golden_drop',
