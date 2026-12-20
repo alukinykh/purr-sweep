@@ -16,5 +16,6 @@ node_modules/
 # Personal cat photos and audio clips (kept local only)
 assets/images/*
 !assets/images/.gitkeep
+!assets/images/*.png
 assets/audio/*
 !assets/audio/.gitkeep
