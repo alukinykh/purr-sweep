@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: User description: "давай сделаем плавную анимацию когда коты меняют позы во время движения"
+**Input**: User description: "Add smooth animations when the cats change poses while moving."
 
 ## Clarifications
 

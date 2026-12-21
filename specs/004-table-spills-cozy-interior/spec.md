@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: User description: "давай добавим функцию при наезде на стол если там есть предметы то они могли падать на пол, например кофе опрокидывался как вода, листочки падали на пол что то в этом духе и давай добавим больше деталей в интерьер"
+**Input**: User description: "Add an interactive feature where bumping the coffee table knocks tabletop items onto the floor (e.g., coffee spilling like water, leaves falling onto the floor) and add richer living room interior details."
 
 ## User Scenarios & Testing *(mandatory)*
 

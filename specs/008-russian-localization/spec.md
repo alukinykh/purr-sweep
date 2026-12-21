@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: User description: "добавь русскую версию специально для мамы"
+**Input**: User description: "Add a Russian localization version of the game specially for Mom."
 
 ## User Scenarios & Testing *(mandatory)*
 
